@@ -293,6 +293,8 @@ namespace LightPress
             {
                 TestScanner();
                 TestLargeLibrary();
+                TestPhotoFacts();
+                TestScreening();
                 TestPhotos();
                 TestVideos();
                 TestWorkflow();

@@ -128,6 +128,8 @@ namespace LightPress
             if (view == null) return;
             int chosen = 0, visible = 0, available = 0, tested = 0, good = 0, done = 0;
             int videos = 0, chosenVideos = 0, withRate = 0, sizeMatches = 0;
+            int photos = 0, chosenPhotos = 0, withPhoto = 0, largePhotos = 0;
+            bool showSizes = false;
             long bytes = 0, saved = 0;
             foreach (Media row in rows)
             {
@@ -135,6 +137,7 @@ namespace LightPress
                 if (row.Meets(minPhoto, minVideo)) sizeMatches++;
                 if (Matches(row))
                 {
+                    if (row.After > 0) showSizes = true;
                     if (row.Video)
                     {
                         if (row.Facts != null || row.ProbeError != null) withRate++;
@@ -142,6 +145,16 @@ namespace LightPress
                         {
                             videos++;
                             if (row.Chosen) chosenVideos++;
+                        }
+                    }
+                    else
+                    {
+                        if (row.Picture != null || row.PictureError != null) withPhoto++;
+                        if (row.CanSelect)
+                        {
+                            photos++;
+                            if (row.Chosen) chosenPhotos++;
+                            if (row.UnusuallyLarge) largePhotos++;
                         }
                     }
                     if (row.CanSelect) available++;
@@ -161,9 +174,17 @@ namespace LightPress
                 string.Format("{0:N0} / {1:N0} 项", view.Count, rows.Count);
             Text("ResultCount").ToolTip = "显示 " + view.Count.ToString("N0") + " 项，共 " + rows.Count.ToString("N0") + " 项媒体";
             Show("Reset", !Busy && view.Count != rows.Count);
-            Show("Rates", videos > 0);
-            Btn("Rates").ToolTip = chosenVideos > 0 ? "读取当前列表勾选的 " + chosenVideos + " 个视频，按码率排序" :
-                "读取当前列表的 " + videos + " 个视频，按码率排序。可先勾选部分视频。";
+            ConfigureTargetButton("Rates", "读取码率", " 个视频", videos, chosenVideos);
+            ConfigureTargetButton("ScreenPhotos", "图片初筛", " 张图片", photos, chosenPhotos);
+            Show("PickLarge", !Busy && largePhotos > 0);
+            Btn("PickLarge").Content = "只选偏大图片 (" + largePhotos.ToString("N0") + ")";
+            foreach (var col in table.Columns)
+            {
+                if (col.SortMemberPath == "PixelBits" || col.SortMemberPath == "DensityRatio")
+                    col.Visibility = withPhoto > 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (col.SortMemberPath == "After" || col.SortMemberPath == "Ratio")
+                    col.Visibility = showSizes || withPhoto == 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
             table.Columns[3].Visibility = withRate > 0 || filter == 2 ? Visibility.Visible : Visibility.Collapsed;
             Show("NoMatches", rows.Count > 0 && view.Count == 0);
             Text("NoMatches").Text = sizeMatches == 0 ? "当前类型或大小条件下没有结果，点击「显示全部」可清除筛选" :
@@ -197,6 +218,8 @@ namespace LightPress
             SetEnabled("FilterBar", false);
             SetEnabled("SearchPanel", false);
             SetEnabled("Rates", false);
+            SetEnabled("ScreenPhotos", false);
+            Show("PickLarge", false);
             Show("Report", false);
             Show("Reset", false);
             SetEnabled("Table", false);
@@ -222,6 +245,7 @@ namespace LightPress
             SetEnabled("FilterBar", true);
             SetEnabled("SearchPanel", true);
             SetEnabled("Rates", true);
+            SetEnabled("ScreenPhotos", true);
             Show("Report", scanStats != null);
             SetEnabled("Table", true);
             Show("Progress", false);
@@ -274,6 +298,7 @@ namespace LightPress
             Show("FilterBar", false);
             Show("SearchPanel", false);
             Show("Rates", false);
+            Show("ScreenPhotos", false);
             Show("LocalTag", true);
             Show("Empty", true);
             Text("EmptyTitle").Text = "正在扫描…";
@@ -284,7 +309,7 @@ namespace LightPress
             var scanner = new Scanner();
             var report = new Progress<ScanStats>(status => {
                 if (!Busy || token.IsCancellationRequested) return;
-                Text("ResultCount").Text = status.Matches.ToString("N0") + " 项";
+                Text("ResultCount").Text = string.Format("图片 {0:N0}  ·  视频 {1:N0}", status.Photos, status.Videos);
                 Text("EmptyTitle").Text = "已检查 " + status.Files.ToString("N0") + " 个文件";
                 Activity(status.Current);
             });
@@ -293,8 +318,8 @@ namespace LightPress
             {
                 await Task.Run(() => scanner.Run(selected, token, report));
                 message = (token.IsCancellationRequested ? "扫描已停止" : "扫描完成") +
-                    "  ·  检查 " + scanner.Stats.Files.ToString("N0") + " 个文件  ·  媒体 " +
-                    scanner.Stats.Matches.ToString("N0") + " 项，共 " + Display.Size(scanner.Found.Sum(x => x.Bytes));
+                    string.Format("  ·  图片 {0:N0} 张  ·  视频 {1:N0} 个  ·  共 {2}",
+                        scanner.Stats.Photos, scanner.Stats.Videos, Display.Size(scanner.Found.Sum(x => x.Bytes)));
                 if (scanner.Stats.Inaccessible > 0) message += "  ·  " + scanner.Stats.Inaccessible + " 个目录不可用";
             }
             catch (Exception ex)
@@ -310,56 +335,8 @@ namespace LightPress
             }
         }
 
-        internal async Task ReadRates()
-        {
-            if (Busy || view == null) return;
-            if (!encoder.CanProbe) { Notice("读取码率需要 ffprobe.exe。请将工具目录加入 PATH 或设置 LIGHTPRESS_FFMPEG_DIR 后重启。"); return; }
-            var videos = view.Cast<Media>().Where(x => x.Video && x.CanSelect).ToList();
-            if (videos.Any(x => x.Chosen)) videos.RemoveAll(x => !x.Chosen);
-            if (videos.Count == 0) return;
-            var token = Begin("正在读取视频信息…", false);
-            int finished = 0, failed = 0;
-            string message = "";
-            try
-            {
-                table.Columns[3].Visibility = Visibility.Visible;
-                var options = new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token };
-                await Task.Run(() => Parallel.ForEach(videos, options, item => {
-                    VideoFacts facts = item.Facts;
-                    string error = null;
-                    if (facts == null)
-                    {
-                        try { facts = encoder.ReadFacts(item, token); }
-                        catch (OperationCanceledException) { throw; }
-                        catch (Exception ex) { error = ex.Message; }
-                    }
-                    Window.Dispatcher.Invoke(() => {
-                        item.SetFacts(facts, error);
-                        if (facts == null) failed++;
-                        finished++;
-                        Find<ProgressBar>("Progress").Value = (double)finished / videos.Count;
-                        Activity("读取码率  " + finished + " / " + videos.Count + "  ·  " + item.Name);
-                    });
-                }));
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception ex) { message = "读取中断：" + ex.GetBaseException().Message; }
-            finally
-            {
-                if (message.Length == 0)
-                    message = (token.IsCancellationRequested ? "已停止  ·  " : "") + "已读取 " + (finished - failed) +
-                        " 个视频" + (failed > 0 ? "，失败 " + failed + " 个" : "") + "  ·  ≈ 表示估算总码率，含音频";
-                using (view.DeferRefresh())
-                {
-                    view.SortDescriptions.Clear();
-                    view.SortDescriptions.Add(new SortDescription("BitsPerSecond", ListSortDirection.Descending));
-                }
-                foreach (DataGridColumn col in table.Columns) col.SortDirection = null;
-                table.Columns[3].SortDirection = ListSortDirection.Descending;
-                Finish(message);
-                if (!closeAfterStop && view.Count != 0) table.ScrollIntoView(view.GetItemAt(0));
-            }
-        }
+        internal Task ReadRates() { return ReadMetadata(true); }
+        internal Task ScreenPictures() { return ReadMetadata(false); }
 
         internal async Task Process(bool trial)
         {

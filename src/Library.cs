@@ -49,7 +49,7 @@ namespace LightPress
 
     internal enum State { Ready, Working, Recommended, LittleGain, Saved, Skipped, Error }
 
-    internal sealed class Media : INotifyPropertyChanged
+    internal sealed partial class Media : INotifyPropertyChanged
     {
         public string Source { get; private set; }
         public bool Video { get; private set; }
@@ -66,7 +66,15 @@ namespace LightPress
         public string ProbeError { get; private set; }
         public long BitsPerSecond { get { return Facts == null ? 0 : Facts.BitsPerSecond; } }
         public string Rate { get { return Facts != null ? Facts.Rate : (ProbeError == null ? "—" : "读取失败"); } }
-        public string Subtitle { get { return Facts == null ? Folder : Facts.Format; } }
+        public string Subtitle
+        {
+            get
+            {
+                if (Picture != null) return Picture.Format + " · " + Picture.Width + "×" + Picture.Height +
+                    " · " + (Picture.Pixels / 1e6).ToString("0.##", CultureInfo.InvariantCulture) + " MP";
+                return Facts == null ? Folder : Facts.Format;
+            }
+        }
         public string Details
         {
             get
@@ -74,7 +82,7 @@ namespace LightPress
                 string meta = Facts != null ? "\n" + Facts.Format + "\n" + (Facts.Total ?
                     "未提供视频轨码率，按文件大小和时长估算总码率（含音频）" : "视频轨平均码率") + "  " + Rate + " Mb/s" :
                     (ProbeError == null ? "" : "\n码率读取失败  " + ProbeError);
-                return Source + meta + (Detail == Source ? "" : "\n" + Detail);
+                return Source + PictureDetails + meta + (Detail == Source ? "" : "\n" + Detail);
             }
         }
         public string Output { get; private set; }

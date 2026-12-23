@@ -114,6 +114,7 @@ namespace LightPress
             Window.Closing += OnClosing;
             Btn("Help").Click += (s, e) => ShowText("轻压 1.1   ·   使用说明",
                 "扫描\n选择磁盘或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
+                "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。只选偏大图片后可通过试压核对收益。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
                 "试压\n勾选文件后试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
                 "保存\nJPG 质量越高，文件通常越大。透明区域转为白底，覆盖模式会跳过透明图片。图片元数据可能丢失。视频保持分辨率，音频直接复制。\n\n" +
@@ -141,6 +142,8 @@ namespace LightPress
             Btn("Stop").Click += (s, e) => Stop();
             Btn("Trial").Click += async (s, e) => await Process(true);
             Btn("Rates").Click += async (s, e) => await ReadRates();
+            Btn("ScreenPhotos").Click += async (s, e) => await ScreenPictures();
+            Btn("PickLarge").Click += (s, e) => SelectLargePhotos();
             Btn("Report").Click += (s, e) => ShowText("轻压   ·   扫描明细", ScanReport());
             Btn("Reset").Click += (s, e) => ResetFilters();
             foreach (string field in new[] { "PhotoLimit", "VideoLimit" })

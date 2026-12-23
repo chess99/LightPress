@@ -35,7 +35,8 @@ namespace LightPress
     internal sealed class ScanStats
     {
         public long Files, Unsupported, Empty, Protected, Unreadable;
-        public int Inaccessible, Excluded, Matches;
+        public int Inaccessible, Excluded, Matches, Videos;
+        public int Photos { get { return Matches - Videos; } }
         public string Current;
         public bool Stopped;
         public readonly List<string> Issues = new List<string>();
@@ -62,6 +63,7 @@ namespace LightPress
             var text = new StringBuilder();
             text.AppendLine(Stopped ? "扫描已中止，以下为部分结果" : "扫描范围统计");
             text.AppendFormat("已检查 {0:N0} 个文件，其中 {1:N0} 个为支持的非空媒体文件。", Files, Matches).AppendLine();
+            text.AppendFormat("图片 {0:N0} 张，视频 {1:N0} 个。", Photos, Videos).AppendLine();
             text.AppendFormat("当前显示 {0:N0} 项，类型与大小筛掉 {1:N0} 项，标签与搜索筛掉 {2:N0} 项。",
                 visible, Matches - matchedSize, matchedSize - visible).AppendLine().AppendLine();
             text.AppendFormat("其他格式 {0:N0}    空文件 {1:N0}    受保护或离线 {2:N0}    读取失败 {3:N0}",
@@ -147,6 +149,7 @@ namespace LightPress
                 if (!movie && !Pictures.Contains(ext)) { Stats.OtherFormat(ext); return; }
                 if (file.Length == 0) { Stats.Empty++; return; }
                 Found.Add(new Media(file, movie));
+                if (movie) Stats.Videos++;
             }
             catch (Exception error)
             {
@@ -200,7 +203,7 @@ namespace LightPress
                         if (cancel.IsCancellationRequested) break;
                         if (progress != null && timer.ElapsedMilliseconds >= 180)
                         {
-                            progress.Report(new ScanStats { Files = Stats.Files, Matches = Found.Count,
+                            progress.Report(new ScanStats { Files = Stats.Files, Matches = Found.Count, Videos = Stats.Videos,
                                 Inaccessible = Stats.Inaccessible, Current = Stats.Current });
                             timer.Restart();
                         }

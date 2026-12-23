@@ -41,7 +41,7 @@ namespace LightPress
                     else if (i < 3) row.Update(State.Recommended, "可压缩", size * (58 - i * 7) / 100, i < 2);
                     list.Add(row);
                 }
-                win.SetResults(list, false, new ScanStats { Files = 13, Matches = 8, Unsupported = 5 });
+                win.SetResults(list, false, new ScanStats { Files = 13, Matches = 8, Videos = 2, Unsupported = 5 });
                 win.Find<Border>("Activity").Visibility = Visibility.Visible;
                 win.Find<ProgressBar>("Progress").Visibility = Visibility.Collapsed;
                 win.Find<Button>("Stop").Visibility = Visibility.Collapsed;

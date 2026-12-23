@@ -1,0 +1,124 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+
+namespace LightPress
+{
+    // One distribution per actual file format and pixel band. This measures
+    // relative storage density, not visual quality or potential bytes saved.
+    internal sealed class PhotoComparison
+    {
+        internal const int Minimum = 5;
+        internal readonly int Count;
+        internal readonly double Median, Threshold;
+        readonly long lower;
+
+        PhotoComparison(long floor, double[] samples)
+        {
+            lower = floor;
+            Count = samples.Length;
+            if (Count < Minimum) return;
+            Median = Middle(samples);
+            for (int i = 0; i < Count; i++) samples[i] = Math.Abs(samples[i] - Median);
+            double deviation = Middle(samples);
+            Threshold = Math.Max(1.5 * Median, Median + 3 * deviation);
+        }
+
+        static double Middle(double[] values)
+        {
+            Array.Sort(values);
+            return (values[(values.Length - 1) / 2] + values[values.Length / 2]) / 2;
+        }
+
+        static long Band(long pixels)
+        {
+            long lower = 1000000;
+            while (pixels < lower) lower /= 2;
+            while (pixels / 2 >= lower) lower *= 2;
+            return lower;
+        }
+
+        internal static void Group(IEnumerable<Media> rows)
+        {
+            var groups = rows.Where(x => x.Picture != null && x.CanSelect)
+                .GroupBy(x => new { x.Picture.Format, Lower = Band(x.Picture.Pixels) });
+            foreach (var group in groups)
+            {
+                var summary = new PhotoComparison(group.Key.Lower, group.Select(x => x.PixelBits).ToArray());
+                foreach (Media row in group) row.SetComparison(summary);
+            }
+        }
+
+        internal bool Outlier(double bits)
+        {
+            return Count >= Minimum && bits >= Threshold;
+        }
+
+        internal string Explain(PhotoFacts facts)
+        {
+            string band = lower < 1000000 ? "像素数相近" :
+                string.Format("{0:N0} 万至不足 {1:N0} 万像素", lower / 10000, lower / 5000);
+            string text = string.Format("本次扫描已读取的 {0} 中，{1}的有 {2:N0} 张。", facts.Format, band, Count);
+            if (Count < Minimum) return text + "同组不足 " + Minimum + " 张，暂不判断相对大小。";
+            text += string.Format(CultureInfo.InvariantCulture,
+                "\n每像素占用为同组中位数的 {0:0.00} 倍。中位数为 {1:0.##} 位/像素，偏大门槛为 {2:0.##} 位/像素。",
+                facts.BitsPerPixel / Median, Median, Threshold);
+            if (Outlier(facts.BitsPerPixel))
+                text += "\n复杂纹理、噪点或附加数据也可能导致文件偏大。可用「试压所选」核对实际收益。";
+            return text;
+        }
+    }
+
+    internal sealed partial class Media
+    {
+        public PhotoFacts Picture { get; private set; }
+        public string PictureError { get; private set; }
+        internal PhotoComparison Peers { get; private set; }
+        public double PixelBits { get { return Picture == null ? 0 : Picture.BitsPerPixel; } }
+        public long PixelCount { get { return Picture == null ? 0 : Picture.Pixels; } }
+        public bool UnusuallyLarge { get { return Peers != null && Peers.Outlier(PixelBits); } }
+        public double DensityRatio { get { return Peers == null || Peers.Median == 0 ? 0 : PixelBits / Peers.Median; } }
+        public string PixelUse
+        {
+            get
+            {
+                if (Picture == null) return PictureError == null ? "—" : "读取失败";
+                return PixelBits < .01 ? "<0.01" : PixelBits.ToString("0.##", CultureInfo.InvariantCulture);
+            }
+        }
+        public string RelativeUse
+        {
+            get
+            {
+                if (Peers == null) return "—";
+                if (Peers.Count < PhotoComparison.Minimum) return "样本不足";
+                return DensityRatio.ToString("0.00", CultureInfo.InvariantCulture) + "×";
+            }
+        }
+        public string PictureDetails
+        {
+            get
+            {
+                if (PictureError != null) return "\n图片参数读取失败  " + PictureError;
+                if (Picture == null) return "";
+                return "\n" + Picture.Format + " · " + Picture.Summary + "\n每像素占用按文件总位数除以像素数计算。"
+                    + (Peers == null ? "" : "\n" + Peers.Explain(Picture));
+            }
+        }
+
+        internal void SetPicture(PhotoFacts facts, string error = null)
+        {
+            Picture = facts;
+            PictureError = error;
+            Peers = null;
+            Notify("");
+        }
+
+        internal void SetComparison(PhotoComparison peers)
+        {
+            Peers = peers;
+            Notify("");
+        }
+    }
+}
