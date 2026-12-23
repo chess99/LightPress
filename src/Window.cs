@@ -60,7 +60,7 @@ namespace LightPress
         bool updating, closeAfterStop;
         CancellationTokenSource active;
         string query = "";
-        int filter;
+        int filter, mediaType;
         int customQuality = 85;
         int Quality { get { return On("Q80") ? 80 : On("Q90") ? 90 : On("Custom") ? customQuality : 95; } }
         bool Busy { get { return active != null; } }
@@ -149,12 +149,12 @@ namespace LightPress
             Window.Closing += OnClosing;
             SetupWorkspace();
             Btn("Help").Click += (s, e) => ShowText("轻压 1.3   ·   使用说明",
-                "扫描\n点击磁盘名可选择子目录，左边复选框勾选整盘。按住 Shift 点击可连续勾选。点击分辨率读取尺寸并按像素数排序。\n\n虚大提示\n灰色为待测。黄、橙可表示初筛或分析线索。试压后绿、黄、橙、红分别表示节省不足 10%、至少 10%、30%、50%。\n\n设置\n展开更多设置后点击应用，当前会话有效。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
-                "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组至少 5 张才判断偏大。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
+                "扫描\n点击磁盘名展开目录树，勾选需要的范围。单击预览，Shift 连选后右键勾选，只处理当前列表中已勾选的文件。点击分辨率读取尺寸并按像素数排序。\n\n虚大提示\n灰色为待测。黄、橙可表示初筛或分析线索。试压后绿、黄、橙、红分别表示节省不足 10%、至少 10%、30%、50%。\n\n设置\n展开更多设置后点击应用，当前会话有效。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
+                "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。不足 5 张时用每像素绝对位数辅助判断。点击「只选偏大图片」可缩小分析或试压范围。状态筛选与媒体类型独立。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
                 "冗余分析\n勾选文件后只读抽样。点击分析结果查看缩放对比、JPEG 量化或规律重帧线索。「待复核」用于挑选试压对象，不能据此确定原始规格。\n\n" +
                 "试压\n勾选文件后试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
-                "保存\nJPG 质量越高，文件通常越大。透明区域转为白底，覆盖模式会跳过透明图片。图片元数据可能丢失。视频保持分辨率，音频直接复制。\n\n" +
+                "保存\nJPG 质量越高，文件通常越大。高级设置保留透明度时，透明图转 JPG 会跳过。选择删除透明度后会填白。图片元数据可能丢失。视频可用 CPU 或 NVENC，分辨率、帧率只降不升，音频直接复制。\n\n" +
                 "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
                 "本机编码环境\n" + (encoder.Diagnosis ?? "正在检测编码器") + "\n\n" + LicenseText());
             Btn("AddFolder").Click += (s, e) => {
@@ -216,10 +216,13 @@ namespace LightPress
                     InvalidateTrials(false);
                     if (Find<Border>("Advanced").IsVisible) Find<Slider>("QualityInput").Value = Quality;
                 };
-            string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter" };
+            string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter", "AnyStatus" };
             foreach (string tab in tabs)
                 Find<RadioButton>(tab).Checked += (s, e) => {
-                    filter = Array.IndexOf(tabs, ((RadioButton)s).Name);
+                    int tabIndex = Array.IndexOf(tabs, ((RadioButton)s).Name);
+                    if (tabIndex <= 2) mediaType = tabIndex;
+                    else filter = tabIndex == 6 ? 0 : tabIndex;
+                    ClearPreview();
                     if (!updating) Refresh();
                 };
 
@@ -229,27 +232,7 @@ namespace LightPress
                 searchTimer.Start();
             };
             searchTimer.Tick += (s, e) => { searchTimer.Stop(); query = search.Text.Trim(); Refresh(); };
-            table.PreviewKeyDown += (s, e) => {
-                var row = table.SelectedItem as Media;
-                if (e.Key == Key.Space && !Busy && row != null) { ToggleRange(row, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); e.Handled = true; }
-            };
-            table.PreviewMouseLeftButtonDown += (s, e) => {
-                var source = e.OriginalSource as DependencyObject;
-                var control = Ancestor<ButtonBase>(source);
-                if (Busy || (control != null && !(control is CheckBox))) return;
-                var line = Ancestor<DataGridRow>(source);
-                if (line != null && e.ClickCount == 1)
-                {
-                    Media row = (Media)line.Item;
-                    if (control != null && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
-                        anchor = row; // Native checkbox click toggles after mouse-up.
-                    else
-                    {
-                        ToggleRange(row, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
-                        if (control != null) e.Handled = true;
-                    }
-                }
-            };
+            SetupResults();
             table.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => {
                 var button = e.OriginalSource as Button;
                 if (button != null && (string)button.Tag == "Details") Details(button, (Media)button.DataContext);
@@ -282,7 +265,7 @@ namespace LightPress
                 {
                     bool fixedDrive = drive.DriveType == DriveType.Fixed;
                     if (!fixedDrive && drive.DriveType != DriveType.Removable) continue;
-                    if (drive.IsReady) AddRoot(drive.Name, fixedDrive, Display.Size(drive.AvailableFreeSpace), !fixedDrive);
+                    if (drive.IsReady) AddRoot(drive.Name, false, Display.Size(drive.AvailableFreeSpace), !fixedDrive);
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
@@ -299,69 +282,9 @@ namespace LightPress
 
         internal void SetGpu(bool available)
         {
-            Text("GpuText").Text = available ? "NVENC 已就绪" : "仅图片可压缩";
+            Text("GpuText").Text = available ? (encoder.Cpu ? "CPU 已就绪" : "NVENC 已就绪") : "仅图片可压缩";
             Find<System.Windows.Shapes.Ellipse>("GpuDot").Fill = Color(available ? "#18A47F" : "#D99235");
             Find<StackPanel>("GpuBadge").ToolTip = encoder.Diagnosis;
-        }
-
-        internal void AddRoot(string path, bool selected, string free = null, bool removable = false)
-        {
-            var host = Find<StackPanel>("Roots");
-            var dock = new DockPanel { Height = 38 };
-            var line = new DockPanel { LastChildFill = true };
-            var toggle = new CheckBox { Content = line, IsChecked = selected, Padding = new Thickness(10,0,0,0),
-                ToolTip = path, VerticalAlignment = VerticalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch };
-            roots.Add(path, toggle);
-            if (free == null)
-            {
-                var remove = new Button { Style = (Style)Window.FindResource("Flat"), Content = "×", Width = 26,
-                    Padding = new Thickness(0), FontSize = 17, Foreground = Color("#656779"), ToolTip = "移除文件夹" };
-                remove.Click += (s, e) => { roots.Remove(path); host.Children.Remove(dock); };
-                DockPanel.SetDock(remove, Dock.Right);
-                dock.Children.Add(remove);
-            }
-            else
-            {
-                var space = new TextBlock { Text = free + " 可用   ›", FontSize = 11.5, Foreground = Color("#718298"),
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4,0,0,0) };
-                space.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
-                DockPanel.SetDock(space, Dock.Right);
-                line.Children.Add(space);
-            }
-            line.Children.Add(new System.Windows.Shapes.Path {
-                Data = Geometry.Parse(free == null ? "M0 2 H6 L8 4 H16 V15 H0 Z" :
-                  "M0 9 L3 2 H15 L18 9 V15 H0 Z M0 9 H18 M13 12 H15"),
-                Stroke = Color("#61748A"), StrokeThickness = 1.4, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0,0,8,0)
-            });
-            line.Children.Add(new TextBlock { Text = free != null ?
-                (removable ? "移动磁盘 (" : "本地磁盘 (") + path.TrimEnd('\\') + ")" : path,
-                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-            if (free != null)
-            {
-                toggle.Content = null;
-                System.Windows.Automation.AutomationProperties.SetName(toggle, "勾选整个磁盘 " + path);
-                toggle.Padding = new Thickness(0);
-                toggle.Width = 24;
-                toggle.ToolTip = "勾选整个磁盘 " + path;
-                DockPanel.SetDock(toggle, Dock.Left);
-                dock.Children.Add(toggle);
-                var browse = new Button { Content = line, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
-                    Padding = new Thickness(3,0,3,0), ToolTip = "进入 " + path + " 选择子文件夹" };
-                System.Windows.Automation.AutomationProperties.SetName(browse, "浏览 " + path);
-                browse.SizeChanged += (s, e) => line.Width = Math.Max(0, browse.ActualWidth - 8);
-                browse.Click += (s, e) => {
-                    try
-                    {
-                        string picked = FolderPicker.Pick(new WindowInteropHelper(Window).Handle, path);
-                        if (picked != null) AddFolders(new[] { picked });
-                    }
-                    catch (Exception ex) { Notice(ex.Message); }
-                };
-                dock.Children.Add(browse);
-            }
-            else dock.Children.Add(toggle);
-            host.Children.Add(dock);
         }
 
         internal void AddFolders(string[] paths)
@@ -380,36 +303,5 @@ namespace LightPress
             if (list.Children.Count > 0) ((FrameworkElement)list.Children[list.Children.Count - 1]).BringIntoView();
         }
 
-        void Details(Button button, Media row)
-        {
-            var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
-                FontFamily = Window.FontFamily, FontSize = 13 };
-            menu.Items.Add(new MenuItem { Header = "查看详情" });
-            ((MenuItem)menu.Items[0]).Click += (s, e) => ShowText(row.Name, row.Details);
-            if (row.Analysis != null)
-            {
-                var findings = new MenuItem { Header = "查看分析报告" };
-                findings.Click += (s, e) => ShowAnalysis(row);
-                menu.Items.Add(findings);
-            }
-            foreach (string path in new[] { row.Output, row.Backup, row.Source })
-            {
-                if (path == null || (path == row.Source && row.Backup != null)) continue;
-                var item = new MenuItem { Header = path == row.Output ? "定位压缩文件" :
-                    path == row.Backup ? "定位原件备份" : "定位原文件" };
-                item.Click += (s, e) => {
-                    try
-                    {
-                        if (!File.Exists(MediaPaths.ForIO(path))) { Notice("文件已移动或不存在。"); return; }
-                        System.Diagnostics.Process.Start(new ProcessStartInfo(
-                            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
-                            "/select,\"" + path + "\"") { UseShellExecute = false });
-                    }
-                    catch (Exception ex) { Notice(ex.Message); }
-                };
-                menu.Items.Add(item);
-            }
-            menu.IsOpen = true;
-        }
     }
 }

@@ -98,7 +98,7 @@ namespace LightPress
             {
                 if (After > 0) return (Estimated ? "抽样估计" : "编码结果") + " · " + Reduction +
                     "。绿 <10%，黄 ≥10%，橙 ≥30%，红 ≥50%。节省比例不代表画质。";
-                if (UnusuallyLarge || ForReview) return (UnusuallyLarge ? "同组偏大  " : "") +
+                if (UnusuallyLarge || ForReview) return (UnusuallyLarge ? (Peers.Count < PhotoComparison.Minimum ? "按绝对 BPP 偏高  " : "同组偏大  ") : "") +
                     (ForReview ? "冗余分析待复核" : "") + "。建议先试压。";
                 return Priority == 1 ? "分析未见明显冗余，仍可试压。" : "证据不足。请先初筛、分析或试压。";
             }

@@ -9,6 +9,35 @@
                         UseAeroCaptionButtons="False"/>
   </shell:WindowChrome.WindowChrome>
   <Window.Resources>
+    <Style x:Key="ActionMenu" TargetType="ContextMenu">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ContextMenu">
+            <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Padding="5" CornerRadius="10">
+              <ItemsPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="ActionEntry" TargetType="MenuItem">
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="MenuItem">
+            <Border Name="Box" Background="Transparent" CornerRadius="6" Padding="16,8" MinWidth="184">
+              <ContentPresenter ContentSource="Header"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsHighlighted" Value="True">
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Tint}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
     <Style x:Key="Divider" TargetType="Border">
       <Setter Property="Background" Value="{DynamicResource Line}"/>
       <Setter Property="Height" Value="1"/>
@@ -235,6 +264,7 @@
       <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
       <Style.Triggers>
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource Accent}"/><Setter Property="BorderThickness" Value="3,0,0,1"/><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger>
         <DataTrigger Binding="{Binding Chosen}" Value="True"><Setter Property="Background" Value="{DynamicResource Tint}"/></DataTrigger>
         <DataTrigger Binding="{Binding Status}" Value="Working"><Setter Property="Background" Value="{DynamicResource Tint}"/></DataTrigger>
       </Style.Triggers>
@@ -283,7 +313,7 @@
                 </Button>
                 <TextBlock Style="{StaticResource Heading}" Text="扫描范围"/>
               </DockPanel>
-              <ScrollViewer MaxHeight="302" Margin="0,9,0,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ScrollViewer MaxHeight="302" Margin="0,9,0,0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="Roots"/>
               </ScrollViewer>
               <Border Style="{StaticResource Divider}" Margin="0,17,0,19"/>
@@ -320,26 +350,85 @@
                 <TextBlock x:Name="OptionsTitle" Style="{StaticResource Heading}" Text="压缩设置" Cursor="Hand"/>
               </DockPanel>
               <Grid Margin="0,15,0,0">
-                <TextBlock Text="JPG 质量" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ImageLabel" Text="JPG 质量" VerticalAlignment="Center"/>
                 <Border HorizontalAlignment="Right" Background="{DynamicResource Muted}" CornerRadius="8" Padding="3">
-                  <UniformGrid Rows="1" Width="194">
+                  <UniformGrid x:Name="Quick" Rows="1" Width="177">
                     <RadioButton x:Name="Q80" GroupName="Quality" Content="80"/>
+                    <RadioButton x:Name="Custom" GroupName="Quality" Content="85" ToolTip="在更多设置中自定义 JPG 质量"/>
                     <RadioButton x:Name="Q90" GroupName="Quality" Content="90"/>
                     <RadioButton x:Name="Q95" GroupName="Quality" Content="95" IsChecked="True"/>
-                    <RadioButton x:Name="Custom" GroupName="Quality" Content="85" ToolTip="在更多设置中自定义 JPG 质量"/>
                   </UniformGrid>
                 </Border>
               </Grid>
+              <TextBlock x:Name="ImageSummary" Margin="0,8,0,0" Foreground="{DynamicResource Sub}" Text="JPG  ·  原始尺寸" FontSize="12"/>
               <Button x:Name="VideoOptions" Margin="0,12,0,0" Padding="8,0"
                       Content="NVENC  ·  H.265  ·  CQ 21  ·  P4   ›" ToolTip="视频编码和质量设置"/>
+              <TextBlock x:Name="VideoSummary" Margin="0,6,0,0" Foreground="{DynamicResource Sub}" Text="原分辨率  ·  原帧率" FontSize="12"/>
               <Border x:Name="Advanced" Visibility="Collapsed" Padding="13,12" CornerRadius="9" Background="{DynamicResource Muted}" Margin="0,8,0,0">
                 <StackPanel>
                   <DockPanel>
                     <TextBlock x:Name="QualityNumber" DockPanel.Dock="Right" FontWeight="Bold"/>
-                    <TextBlock Text="JPG 质量  ·  越高越清晰"/>
+                    <TextBlock Text="JPG / WebP 质量"/>
                   </DockPanel>
                   <Slider x:Name="QualityInput" Minimum="1" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,7,0,12"/>
-                  <TextBlock Text="视频编码  ·  NVIDIA NVENC"/>
+                  <TextBlock Text="图片格式" FontWeight="Bold"/>
+                  <UniformGrid Columns="3" Margin="0,4,0,8">
+                    <RadioButton GroupName="Output" x:Name="OutJPG" Content="JPG" IsChecked="True"/>
+                    <RadioButton GroupName="Output" x:Name="OutPNG" Content="PNG"/>
+                    <RadioButton GroupName="Output" x:Name="OutTIF" Content="TIF"/>
+                    <RadioButton GroupName="Output" x:Name="OutWEBP" Content="WebP"/>
+                    <RadioButton GroupName="Output" x:Name="OutOriginal" Content="原格式"/>
+                  </UniformGrid>
+                  <DockPanel Margin="0,0,0,8">
+                    <TextBox DockPanel.Dock="Right" x:Name="LongEdge" Width="84" MaxLength="5" Text="0"/>
+                    <TextBlock VerticalAlignment="Center" Text="长边 px · 0 保持原图"/>
+                  </DockPanel>
+                  <TextBlock Text="等比缩小。PNG、TIF 无损编码。另存转换允许文件变大。" Foreground="{DynamicResource Sub}" FontSize="11" TextWrapping="Wrap"/>
+                  <StackPanel x:Name="PhotoPolicy">
+                    <Border Style="{StaticResource Divider}" Margin="0,10"/>
+                    <DockPanel Margin="0,4">
+                      <TextBlock Width="111" VerticalAlignment="Center" Text="元数据"/>
+                      <UniformGrid Rows="1">
+                        <RadioButton GroupName="Metadata" x:Name="MetadataOn" IsChecked="True" Content="保留"/>
+                        <RadioButton GroupName="Metadata" x:Name="MetadataOff" Content="删除"/>
+                      </UniformGrid>
+                    </DockPanel>
+                    <DockPanel Margin="0,4">
+                      <TextBlock Width="111" VerticalAlignment="Center" Text="透明度"/>
+                      <UniformGrid Rows="1">
+                        <RadioButton GroupName="Alpha" x:Name="AlphaOn" IsChecked="True" Content="保留"/>
+                        <RadioButton GroupName="Alpha" x:Name="AlphaOff" Content="删除"/>
+                      </UniformGrid>
+                    </DockPanel>
+                    <DockPanel Margin="0,4">
+                      <TextBlock Width="111" VerticalAlignment="Center" Text="原始日期属性"/>
+                      <UniformGrid Rows="1">
+                        <RadioButton GroupName="Dates" x:Name="DatesOn" IsChecked="True" Content="保留"/>
+                        <RadioButton GroupName="Dates" x:Name="DatesOff" Content="删除"/>
+                      </UniformGrid>
+                    </DockPanel>
+                    <DockPanel Margin="0,4">
+                      <TextBlock Width="111" VerticalAlignment="Center" Text="渐进式图片"/>
+                      <UniformGrid Rows="1">
+                        <RadioButton GroupName="Progressive" x:Name="ProgressiveOn" IsChecked="True" Content="开启"/>
+                        <RadioButton GroupName="Progressive" x:Name="ProgressiveOff" Content="关闭"/>
+                      </UniformGrid>
+                    </DockPanel>
+                    <TextBlock Text="色彩空间" FontWeight="Bold" Margin="0,8,0,5"/>
+                    <UniformGrid Rows="1">
+                      <RadioButton GroupName="Space" x:Name="OriginalSpace" Content="原始" IsChecked="True"/>
+                      <RadioButton GroupName="Space" x:Name="CMYKSpace" Content="CMYK"/>
+                      <RadioButton GroupName="Space" x:Name="SrgbSpace" Content="sRGB"/>
+                    </UniformGrid>
+                  </StackPanel>
+                  <TextBlock x:Name="PolicyHint" TextWrapping="Wrap" Margin="0,7,0,0" FontSize="11" Foreground="{DynamicResource Sub}"/>
+                  <Button x:Name="EngineToggle" Margin="0,10,0,0" Content="视频参数  ▸"/>
+                  <StackPanel x:Name="EngineSettings" Visibility="Collapsed">
+                  <Border Style="{StaticResource Divider}" Margin="0,10"/>
+                  <UniformGrid Rows="1" Margin="0,0,0,8">
+                    <RadioButton GroupName="Engine" x:Name="Gpu" Content="NVENC" IsChecked="True"/>
+                    <RadioButton GroupName="Engine" x:Name="Cpu" Content="CPU"/>
+                  </UniformGrid>
                   <Border Background="{DynamicResource Surface}" Padding="3" CornerRadius="6" Margin="0,7,0,12">
                     <UniformGrid Rows="1">
                       <RadioButton x:Name="Hevc" GroupName="Codec" Content="H.265"/>
@@ -349,7 +438,7 @@
                   </Border>
                   <DockPanel>
                     <TextBlock x:Name="CqNumber" DockPanel.Dock="Right" FontWeight="Bold"/>
-                    <TextBlock Text="CQ  ·  越低越清晰"/>
+                    <TextBlock x:Name="RateLabel" Text="CQ  ·  越低越清晰"/>
                   </DockPanel>
                   <Slider x:Name="CqInput" Minimum="1" Maximum="51" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,7,0,12"/>
                   <DockPanel>
@@ -357,7 +446,28 @@
                     <TextBlock Text="速度  ·  P1 快，P7 慢"/>
                   </DockPanel>
                   <Slider x:Name="PresetInput" Minimum="1" Maximum="7" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,7,0,12"/>
-                  <UniformGrid Rows="1">
+                  <TextBlock Text="分辨率上限  ·  等比不放大"/>
+                  <UniformGrid Columns="3" Margin="0,4,0,9">
+                    <RadioButton GroupName="Res" x:Name="Res0" Content="不变" IsChecked="True"/>
+                    <RadioButton GroupName="Res" x:Name="Res480" Content="480p"/>
+                    <RadioButton GroupName="Res" x:Name="Res720" Content="720p"/>
+                    <RadioButton GroupName="Res" x:Name="Res1080" Content="1080p"/>
+                    <RadioButton GroupName="Res" x:Name="Res1440" Content="1440p"/>
+                    <RadioButton GroupName="Res" x:Name="Res2160" Content="4K"/>
+                  </UniformGrid>
+                  <TextBlock Text="帧率上限  ·  fps"/>
+                  <UniformGrid Columns="4" Margin="0,4,0,12">
+                    <RadioButton GroupName="Fps" x:Name="Fps0" Content="不变" IsChecked="True"/>
+                    <RadioButton GroupName="Fps" x:Name="Fps15" Content="15"/>
+                    <RadioButton GroupName="Fps" x:Name="Fps24" Content="24"/>
+                    <RadioButton GroupName="Fps" x:Name="Fps25" Content="25"/>
+                    <RadioButton GroupName="Fps" x:Name="Fps30" Content="30"/>
+                    <RadioButton GroupName="Fps" x:Name="Fps48" Content="48"/>
+                    <RadioButton GroupName="Fps" x:Name="Fps50" Content="50"/>
+                    <RadioButton GroupName="Fps" x:Name="Fps60" Content="60"/>
+                  </UniformGrid>
+                  </StackPanel>
+                  <UniformGrid Rows="1" Margin="0,8,0,0">
                     <Button x:Name="Defaults" Content="恢复默认" Padding="2,0" Margin="0,0,5,0"/>
                     <Button x:Name="Apply" Content="应用设置" Padding="2,0" Style="{StaticResource Primary}"/>
                   </UniformGrid>
@@ -393,26 +503,28 @@
               <TextBlock Text="扫描结果" Style="{StaticResource Heading}" FontSize="16"/>
               <TextBlock x:Name="ResultCount" Text="0 项" VerticalAlignment="Center" Margin="11,0,0,0" Foreground="{DynamicResource Sub}" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
-            <Grid Grid.Row="1" x:Name="FilterBar" Visibility="Collapsed" Margin="22,0,19,15">
+            <Grid Grid.Row="1" x:Name="FilterBar" Visibility="Collapsed" Margin="14,0,14,12">
               <Border Background="{DynamicResource Muted}" HorizontalAlignment="Left" Padding="3" CornerRadius="8">
                 <StackPanel Orientation="Horizontal">
-                  <RadioButton x:Name="All" GroupName="Type" Content="全部" MinWidth="58" IsChecked="True"/>
-                  <RadioButton x:Name="PhotoFilter" GroupName="Type" Content="图片" MinWidth="58"/>
-                  <RadioButton x:Name="VideoFilter" GroupName="Type" Content="视频" MinWidth="58"/>
-                  <RadioButton x:Name="ReviewFilter" GroupName="Type" Content="待复核" MinWidth="67" Visibility="Collapsed" ToolTip="抽样发现缩放、量化或重帧线索的未完成文件"/>
-                  <RadioButton x:Name="GoodFilter" GroupName="Type" Content="可省 ≥5%" MinWidth="78" ToolTip="试压后预计可节省至少 5% 的文件"/>
-                  <RadioButton x:Name="DoneFilter" GroupName="Type" Content="已完成" MinWidth="72"/>
+                  <RadioButton x:Name="All" GroupName="Type" Content="全部" MinWidth="47" IsChecked="True"/>
+                  <RadioButton x:Name="PhotoFilter" GroupName="Type" Content="图片" MinWidth="47"/>
+                  <RadioButton x:Name="VideoFilter" GroupName="Type" Content="视频" MinWidth="47"/>
+                  <Border Background="{DynamicResource Line}" Margin="7,4" Width="1"/>
+                  <RadioButton x:Name="AnyStatus" GroupName="Status" Content="不限" ToolTip="不限处理状态" IsChecked="True"/>
+                  <RadioButton x:Name="ReviewFilter" GroupName="Status" Content="待复核" MinWidth="67" Visibility="Collapsed" ToolTip="抽样发现缩放、量化或重帧线索的未完成文件"/>
+                  <RadioButton x:Name="GoodFilter" GroupName="Status" Content="可省 ≥5%" MinWidth="78" ToolTip="试压后预计可节省至少 5% 的文件"/>
+                  <RadioButton x:Name="DoneFilter" GroupName="Status" Content="已完成" MinWidth="72"/>
                 </StackPanel>
               </Border>
-              <Button x:Name="PickReview" Style="{StaticResource Flat}" HorizontalAlignment="Right" Content="只选待复核项" Visibility="Collapsed"
+              <Button x:Name="PickReview" Style="{StaticResource Flat}" HorizontalAlignment="Right" Content="勾选待复核" Visibility="Collapsed"
                       ToolTip="清除其他勾选，只选当前列表中有分析线索的文件"/>
-              <Button x:Name="Recommend" Style="{StaticResource Flat}" HorizontalAlignment="Right" Content="只选可省 ≥5% 的文件"
+              <Button x:Name="Recommend" Style="{StaticResource Flat}" HorizontalAlignment="Right" Content="勾选可省项"
                       ToolTip="仅勾选当前列表中试压后预计可节省至少 5% 的文件"/>
             </Grid>
             <DataGrid Grid.Row="2" x:Name="Table" Visibility="Collapsed" IsReadOnly="True" AutoGenerateColumns="False"
                       Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}" BorderThickness="0" RowHeight="64" HeadersVisibility="Column" CanUserResizeRows="False"
                       CanUserReorderColumns="False" CanUserResizeColumns="True" CanUserAddRows="False" CanUserDeleteRows="False"
-                      SelectionMode="Single" SelectionUnit="FullRow" GridLinesVisibility="None" FocusVisualStyle="{x:Null}"
+                      IsSynchronizedWithCurrentItem="False" SelectionMode="Extended" SelectionUnit="FullRow" GridLinesVisibility="None" FocusVisualStyle="{x:Null}"
                       EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
                       FrozenColumnCount="2" HorizontalScrollBarVisibility="Auto">
               <DataGrid.Columns>
@@ -481,7 +593,7 @@
                 </DataGridTextColumn>
                 <DataGridTemplateColumn SortMemberPath="DensityRatio" Width="86" MinWidth="75" Visibility="Collapsed">
                   <DataGridTemplateColumn.Header>
-                    <TextBlock Text="同组倍数" ToolTip="与同格式、相近像素数的图片比较每像素占用。1× 表示同组中位数。"/>
+                    <TextBlock Text="同组倍数" ToolTip="与同格式、相近像素数的图片比较每像素占用。1× 表示同组中位数。少于 5 张时改用 BPP，JPG/WebP ≥3，HEIC/HEIF/AVIF ≥2，其余 ≥16。"/>
                   </DataGridTemplateColumn.Header>
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
@@ -598,6 +710,16 @@
               </StackPanel>
             </Grid>
             <StackPanel Grid.Row="3">
+              <Border x:Name="Preview" Visibility="Collapsed" Background="{DynamicResource Muted}" CornerRadius="9" Margin="14,5" Padding="10">
+                <DockPanel>
+                  <Button x:Name="HidePreview" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="×" ToolTip="关闭预览"/>
+                  <Image x:Name="PreviewImage" Width="178" Height="108" Stretch="Uniform" Margin="0,0,14,0"/>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="PreviewName" FontWeight="Bold" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock x:Name="PreviewInfo" Foreground="{DynamicResource Sub}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="64" Margin="0,6,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
               <Border x:Name="Activity" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="21,12,21,10">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -607,7 +729,7 @@
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <Button x:Name="PickLarge" Style="{StaticResource Flat}" Height="26" Visibility="Collapsed"
-                            ToolTip="清除其他勾选，仅选当前列表中同格式、相近像素数下每像素占用偏大的图片。"/>
+                            ToolTip="只勾选当前列表中同组偏大或 BPP 偏高的图片，不改变视频勾选。"/>
                     <Button x:Name="Reset" Style="{StaticResource Flat}" Content="显示全部" Height="26" Visibility="Collapsed" ToolTip="清除类型、大小、搜索和标签筛选"/>
                     <Button x:Name="Report" Style="{StaticResource Flat}" Content="扫描明细" Height="26" Visibility="Collapsed"/>
                     <Button x:Name="Stop" Content="停止" Height="30" Foreground="{DynamicResource ErrorText}" Margin="15,0,0,0"/>

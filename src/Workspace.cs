@@ -12,29 +12,38 @@ namespace LightPress
 {
     internal sealed partial class MainWindow
     {
-        Media anchor;
         bool probing;
+        int photoEdge;
+        ImagePolicy policy = ImagePolicy.Defaults();
 
-        internal void ToggleRange(Media row, bool shift)
+        void ShowPolicy(ImagePolicy value)
         {
-            if (Busy || view == null || !row.CanSelect) return;
-            int start = shift && anchor != null ? view.IndexOf(anchor) : -1;
-            int end = view.IndexOf(row);
-            if (end < 0) return;
-            if (start < 0)
-            {
-                anchor = row;
-                row.Chosen = !row.Chosen;
-                return;
-            }
-            updating = true;
-            try
-            {
-                for (int i = Math.Min(start, end); i <= Math.Max(start, end); i++)
-                    ((Media)view.GetItemAt(i)).Chosen = true;
-            }
-            finally { updating = false; }
-            Totals();
+            Find<RadioButton>(value.Metadata ? "MetadataOn" : "MetadataOff").IsChecked = true;
+            Find<RadioButton>(value.Alpha ? "AlphaOn" : "AlphaOff").IsChecked = true;
+            Find<RadioButton>(value.Dates ? "DatesOn" : "DatesOff").IsChecked = true;
+            Find<RadioButton>(value.Progressive ? "ProgressiveOn" : "ProgressiveOff").IsChecked = true;
+            Find<RadioButton>(value.Space == "sRGB" ? "SrgbSpace" : value.Space + "Space").IsChecked = true;
+            SetEnabled("PhotoPolicy", ImagePolicy.Tool != null);
+            Text("PolicyHint").Text = ImagePolicy.Tool == null ?
+                "高级图片选项需要 ImageMagick，当前使用系统编码。JPG 透明区域填白。" :
+                "JPG 不支持透明，删除时填白。渐进仅用于 JPG、PNG。CMYK 仅用于 JPG、TIF。";
+        }
+
+        void ExpandVideo(bool show)
+        {
+            Show("EngineSettings", show);
+            Btn("EngineToggle").Content = show ? "视频参数  ▾" : "视频参数  ▸";
+            if (show) Window.Dispatcher.BeginInvoke(new Action(() => Find<StackPanel>("EngineSettings").BringIntoView()));
+        }
+        string outputFormat = "JPG";
+
+        void SetLimits(string format, int edge, bool cpu, int fps, int limit)
+        {
+            Find<RadioButton>("Out" + format).IsChecked = true;
+            Find<TextBox>("LongEdge").Text = edge.ToString();
+            Find<RadioButton>(cpu ? "Cpu" : "Gpu").IsChecked = true;
+            Find<RadioButton>("Fps" + fps).IsChecked = true;
+            Find<RadioButton>("Res" + limit).IsChecked = true;
         }
 
         async Task DetectEncoder()
@@ -62,19 +71,48 @@ namespace LightPress
                 Text(field + "Number").Text = (field == "Preset" ? "P" : "") + Find<Slider>(field + "Input").Value;
         }
 
-        void ToggleOptions()
+        void ToggleOptions(bool video = false)
         {
-            bool open = Find<Border>("Advanced").Visibility != Visibility.Visible;
+            bool open = video || Find<Border>("Advanced").Visibility != Visibility.Visible;
             Show("Advanced", open);
             Btn("Options").Content = open ? "收起设置  ‹" : "更多设置  ›";
             if (!open) return;
+            ShowPolicy(policy);
+            SetLimits(outputFormat, photoEdge, encoder.Cpu, encoder.FrameLimit, encoder.HeightLimit);
             LoadOptions(Quality, encoder.Codec, encoder.Cq, encoder.Preset);
-            Window.Dispatcher.BeginInvoke(new Action(() => Find<Border>("Advanced").BringIntoView()));
+            ExpandVideo(video);
+            if (!video) Window.Dispatcher.BeginInvoke(new Action(() => Find<Border>("Advanced").BringIntoView()));
         }
 
         internal async Task ApplyOptions()
         {
             if (Busy || probing) return;
+            int edge;
+            if (!int.TryParse(Find<TextBox>("LongEdge").Text, out edge) || edge < 0 || edge > 65535)
+            {
+                Notice("请输入 0 至 65535 的长边像素值。");
+                return;
+            }
+            var format = new[] { "JPG", "PNG", "WEBP", "TIF", "Original" }.First(x => On("Out" + x));
+            var next = new ImagePolicy(On("MetadataOn"), On("AlphaOn"), On("DatesOn"), On("ProgressiveOn"),
+                On("CMYKSpace") ? "CMYK" : On("SrgbSpace") ? "sRGB" : "Original");
+            if (next.Space == "CMYK" && (format == "PNG" || format == "WEBP"))
+            {
+                Notice("PNG 和 WebP 不支持 CMYK，请选择原始色彩空间或 sRGB。");
+                return;
+            }
+            if (outputFormat != format || edge != photoEdge || !policy.Same(next))
+            {
+                policy = next;
+                outputFormat = format;
+                photoEdge = edge;
+                InvalidateTrials(false);
+                Text("ImageSummary").Text = (format == "Original" ? "原格式" : format) +
+                    (edge == 0 ? "  ·  原始尺寸" : "  ·  长边 ≤ " + edge + " px");
+                bool lossless = format == "PNG" || format == "TIF";
+                SetEnabled("Quick", !lossless);
+                Text("ImageLabel").Text = lossless ? "无损编码" : format == "Original" ? "有损质量" : format + " 质量";
+            }
             int q = (int)Find<Slider>("QualityInput").Value;
             if (q != Quality)
             {
@@ -84,6 +122,9 @@ namespace LightPress
                     customQuality = q;
                     var custom = Find<RadioButton>("Custom");
                     custom.Content = q;
+                    var quick = Find<Panel>("Quick");
+                    quick.Children.Remove(custom);
+                    quick.Children.Insert(new[] { 80, 90, 95 }.Count(x => x < q), custom);
                     if (custom.IsChecked == true) InvalidateTrials(false);
                     else custom.IsChecked = true;
                 }
@@ -92,9 +133,15 @@ namespace LightPress
             int cq = (int)Find<Slider>("CqInput").Value;
             int p = (int)Find<Slider>("PresetInput").Value;
             if (Find<Border>("Advanced").Visibility == Visibility.Visible) ToggleOptions();
-            if (codec == encoder.Codec && cq == encoder.Cq && p == encoder.Preset) return;
-            encoder.Configure(codec, cq, p);
-            Btn("VideoOptions").Content = "NVENC  ·  " + encoder.Description + "   ›";
+            int fps = new[] { 0, 15, 24, 25, 30, 48, 50, 60 }.First(x => On("Fps" + x));
+            int height = new[] { 0, 480, 720, 1080, 1440, 2160 }.First(x => On("Res" + x));
+            bool cpu = On("Cpu");
+            if (codec == encoder.Codec && cq == encoder.Cq && p == encoder.Preset && cpu == encoder.Cpu &&
+                fps == encoder.FrameLimit && height == encoder.HeightLimit) return;
+            encoder.Configure(codec, cq, p, cpu, fps, height);
+            Btn("VideoOptions").Content = (cpu ? "CPU" : "NVENC") + "  ·  " + encoder.Description + "   ›";
+            Text("VideoSummary").Text = (height == 0 ? "原分辨率" : "≤ " + height + "p") + "  ·  " +
+                (fps == 0 ? "原帧率" : "≤ " + fps + " fps");
             foreach (var row in rows.Where(x => x.Video && x.CanSelect)) row.Update();
             Refresh();
             await DetectEncoder();
@@ -105,9 +152,15 @@ namespace LightPress
         {
             Theme.Follow(Window);
             Text("OptionsTitle").MouseLeftButtonUp += (s, e) => ToggleOptions();
-            Btn("VideoOptions").Click += (s, e) => ToggleOptions();
+            Btn("VideoOptions").Click += (s, e) => {
+                if (Find<Border>("Advanced").IsVisible) ExpandVideo(true);
+                else ToggleOptions(true);
+            };
+            Btn("EngineToggle").Click += (s, e) => ExpandVideo(Find<StackPanel>("EngineSettings").Visibility != Visibility.Visible);
             Btn("Options").Click += (s, e) => ToggleOptions();
-            Btn("Defaults").Click += (s, e) => LoadOptions(95, "hevc", 21, 4);
+            Btn("Defaults").Click += (s, e) => { ShowPolicy(ImagePolicy.Defaults()); SetLimits("JPG", 0, false, 0, 0); LoadOptions(95, "hevc", 21, 4); };
+            Find<RadioButton>("Cpu").Checked += (s, e) => Text("RateLabel").Text = "CRF  ·  越低越清晰";
+            Find<RadioButton>("Gpu").Checked += (s, e) => Text("RateLabel").Text = "CQ  ·  越低越清晰";
             Btn("Apply").Click += async (s, e) => await ApplyOptions();
             foreach (string field in new[] { "Quality", "Cq", "Preset" })
                 Find<Slider>(field + "Input").ValueChanged += (s, e) => UpdateLabels();

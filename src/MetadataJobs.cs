@@ -27,7 +27,7 @@ namespace LightPress
             try
             {
                 foreach (var row in rows)
-                    row.Chosen = row.UnusuallyLarge && row.CanSelect && Matches(row);
+                    if (!row.Video && Matches(row)) row.Chosen = row.UnusuallyLarge && row.CanSelect;
             }
             finally { updating = false; }
             Totals();
@@ -143,8 +143,8 @@ namespace LightPress
                 {
                     int large = items.Count(x => x.UnusuallyLarge);
                     int smallGroup = items.Count(x => x.Peers != null && x.Peers.Count < PhotoComparison.Minimum);
-                    message += "  ·  同组偏大 " + large.ToString("N0") + " 张";
-                    if (smallGroup > 0) message += "  ·  样本不足 " + smallGroup.ToString("N0") + " 张";
+                    message += "  ·  偏大 " + large.ToString("N0") + " 张";
+                    if (smallGroup > 0) message += "  ·  BPP 辅助 " + smallGroup.ToString("N0") + " 张";
                 }
                 Finish(error == null ? message : "读取中断：" + error);
                 if (!closeAfterStop && view.Count != 0) table.ScrollIntoView(view.GetItemAt(0));

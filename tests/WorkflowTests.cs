@@ -179,6 +179,140 @@ namespace LightPress
                 " -c:v libx264 -preset ultrafast -crf 3 -pix_fmt yuv420p -c:a aac \"" + path + "\"");
         }
 
+        static void TestImagePolicy()
+        {
+            if (ImagePolicy.Tool == null) return;
+            string dir = Path.Combine(work, "image options");
+            string file = MakeImage(dir, "source.jpg", false, true);
+            DateTime old = new DateTime(2015, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+            File.SetCreationTimeUtc(file, old);
+            File.SetLastWriteTimeUtc(file, old);
+            var proc = new Processor(78, false, false, null) { LongEdge = 320,
+                Policy = new ImagePolicy(true, true, true, true, "CMYK") };
+            var first = proc.Process(Item(file), None);
+            Expect(first.Status == State.Saved, "progressive CMYK JPEG: " + first.Message);
+            Expect(File.GetCreationTimeUtc(first.Output) == old && File.GetLastWriteTimeUtc(first.Output) == old,
+                "preserve both file dates");
+            ExpectJpeg(first.Output, 240, 320);
+            string spec = "identify -format \"%[colorspace]|%[interlace]|%[profiles]\" \"";
+            string firstInfo = VideoEncoder.Execute(ImagePolicy.Tool, spec + first.Output + "\"", None);
+            Expect(firstInfo.StartsWith("CMYK|JPEG|") && firstInfo.Contains("exif"), "CMYK progressive output with EXIF: " + firstInfo);
+            string secondPath = Path.Combine(dir, "second.jpg");
+            File.Copy(first.Output, secondPath);
+            proc.LongEdge = 160;
+            proc.Policy = new ImagePolicy(false, false, false, false, "sRGB");
+            var second = proc.Process(Item(secondPath), None);
+            Expect(second.Status == State.Saved, "baseline sRGB: " + second.Message);
+            string secondInfo = VideoEncoder.Execute(ImagePolicy.Tool, spec + second.Output + "\"", None);
+            Expect(secondInfo.Trim() == "sRGB|None|" && File.GetLastWriteTimeUtc(second.Output) != old &&
+                File.GetCreationTimeUtc(second.Output) != old, "remove profiles and reset dates: " + secondInfo);
+            var png = Item(MakeImage(dir, "alpha.png", true));
+            proc.Policy = new ImagePolicy(true, true, true, true, "Original");
+            Expect(proc.Process(png, None).Status == State.Skipped, "protect transparent input when preserving alpha to JPEG");
+            foreach (string format in new[] { "PNG", "TIF", "WEBP", "Original" })
+            {
+                proc.Format = format;
+                var result = proc.Process(Item(MakeImage(Path.Combine(dir, format), "alpha.png", true)), None);
+                Expect(result.Status == State.Saved, format + " alpha with ImageMagick: " + result.Message);
+            }
+            proc.Format = "JPG";
+            proc.Policy = new ImagePolicy(false, false, false, false, "sRGB");
+            Expect(proc.Process(png, None).Status == State.Saved, "flatten transparency to white");
+        }
+
+        static void TestBrowser()
+        {
+            var root = Path.Combine(work, "tree");
+            string image = MakeImage(Path.Combine(root, "child"), "sample.png");
+            var window = new MainWindow();
+            window.ResetFilters();
+            window.AddRoot(root, true, "1 GB");
+            var group = (StackPanel)window.Find<StackPanel>("Roots").Children[0];
+            var header = (DockPanel)group.Children[0];
+            var toggle = header.Children.OfType<Button>().Single();
+            toggle.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            var expanded = (StackPanel)group.Children[1];
+            for (int i = 0; i < 100 && !expanded.Children.OfType<StackPanel>().Any(); i++) Wait(Task.Delay(20));
+            var child = (DockPanel)expanded.Children.OfType<StackPanel>().Single().Children[0];
+            child.Children.OfType<CheckBox>().Single().IsChecked = true;
+            Expect(header.Children.OfType<CheckBox>().Single().IsChecked == false, "tree child narrows whole drive");
+            var row = Item(image);
+            window.SetResults(new List<Media> { row });
+            var table = window.Find<DataGrid>("Table");
+            table.SelectedItem = row;
+            Wait(window.PreviewRow(row));
+            Expect(window.Find<Image>("PreviewImage").Source != null && !row.Chosen, "image preview without check");
+            var menu = window.MakeMenu(table, row);
+            menu.ApplyTemplate();
+            ((MenuItem)menu.Items[0]).RaiseEvent(new System.Windows.RoutedEventArgs(MenuItem.ClickEvent));
+            Expect(row.Chosen, "right click selection command");
+            row.Update(State.Saved, "saved", 1000, false, image);
+            Expect(window.MakeMenu(table, row).Items.Cast<MenuItem>().Any(x => x.Header.ToString().Contains("压缩文件所在目录")),
+                "saved result reveals output folder");
+        }
+
+        static void TestFormats()
+        {
+            var tools = new VideoEncoder();
+            foreach (string format in new[] { "PNG", "TIF", "Original", "JPG", "WEBP" })
+            {
+                if (format == "WEBP" && (tools.FFmpegPath == null || !tools.CanProbe)) continue;
+                string path = MakeImage(Path.Combine(work, format), "source.png", true);
+                var processor = new Processor(88, false, false, tools) { Format = format, LongEdge = 400 };
+                var result = processor.Process(Item(path), None);
+                Expect(result.Status == State.Saved, format + " saved: " + result.Message);
+                if (format == "WEBP")
+                {
+                    var read = new Processor(80, false, true, tools) { Format = "Original", LongEdge = 200 };
+                    var back = read.Process(Item(result.Output), None);
+                    if (back.Status != State.Skipped) Expect(back.Length > 0, "WebP source retained in original format " + back.Message);
+                    continue;
+                }
+                var info = PhotoFacts.Read(Item(result.Output), None);
+                Expect(info.Width == 400 && info.Height == 300 &&
+                    info.Format == (format == "Original" ? "PNG" : format == "TIF" ? "TIFF" : format), format + " proportional resize");
+                if (format != "JPG")
+                {
+                    using (var input = File.OpenRead(result.Output))
+                    {
+                        var pixel = new byte[4];
+                        new FormatConvertedBitmap(Photo.ReadFrame(input, BitmapCacheOption.OnLoad), PixelFormats.Bgra32, null, 0)
+                            .CopyPixels(new System.Windows.Int32Rect(0,0,1,1), pixel, 4, 0);
+                        Expect(pixel[3] == 0, format + " alpha");
+                    }
+                }
+            }
+            Expect(VideoEncoder.Fit(1080,1920,720).SequenceEqual(new[] { 720,1280 }) &&
+                VideoEncoder.Fit(640,360,2160).SequenceEqual(new[] { 640,360 }), "portrait fit and no upscale");
+            if (!tools.CanProbe || tools.FFmpegPath == null) return;
+            string video = Path.Combine(work, "cpu.mp4");
+            MakeVideo(video, 3);
+            using (var still = tools.Poster(video, None))
+                Expect(still.Length > 100, "video poster");
+            tools.Configure("h264", 22, 3, true, 15, 180);
+            Expect(tools.Detect(), "CPU x264 detection");
+            Result saved = new Processor(95, false, false, tools).Process(Item(video, true), None);
+            Expect(saved.Status == State.Saved, "CPU encode with audio " + saved.Message);
+            var facts = tools.ReadFacts(Item(saved.Output, true), None);
+            Expect(facts.Width == 320 && facts.Height == 180 && facts.Fps == 15, "lower fps and resolution");
+            string small = Path.Combine(work, "low.mp4");
+            File.Copy(video, small);
+            tools.Configure("hevc", 24, 2, true, 60, 2160);
+            if (tools.Detect())
+            {
+                saved = new Processor(95, false, false, tools).Process(Item(small, true), None);
+                Expect(saved.Status == State.Saved, "x265 CPU encode " + saved.Message);
+                facts = tools.ReadFacts(Item(saved.Output, true), None);
+                Expect(facts.Width == 640 && facts.Height == 360 && facts.Fps == 24, "higher limits keep source rate and dimensions");
+            }
+            tools.Configure("av1", 30, 3, true, 15, 180);
+            if (tools.Detect())
+            {
+                var sample = new Processor(95, false, true, tools).Process(Item(video, true), None);
+                Expect(sample.Length > 0, "AV1 CPU trial " + sample.Message);
+            }
+        }
+
         static void TestVideos()
         {
             var missing = new VideoEncoder(Path.Combine(work, "not-installed"), Environment.GetEnvironmentVariable("PATH"));
@@ -279,8 +413,12 @@ namespace LightPress
                 new Media(Path.Combine(work, i + ".jpg"), false, 1000, DateTime.UtcNow)).ToList();
             win.SetResults(items);
             items[2].Update(State.Saved, "saved", 400);
-            win.ToggleRange(items[4], false);
-            win.ToggleRange(items[1], true);
+            var grid = win.Find<DataGrid>("Table");
+            Expect(grid.SelectedItems.Count == 0, "no implicit current row selected after scan");
+            var selected = grid.SelectedItems;
+            foreach (var m in items.Skip(1)) selected.Add(m);
+            Expect(!items.Any(m => m.Chosen), "selection does not check items");
+            win.MarkSelected(true);
             Expect(items.Count(i => i.Chosen) == 3 && !items[2].Chosen && !items[0].Chosen, "reverse range excludes saved rows");
             var row = items[1];
             Expect(row.Priority == 0 && items[2].Priority == 4 && row.FileFormat == "JPG", "unknown vs high saving");
@@ -338,6 +476,9 @@ namespace LightPress
                 TestPhotoFacts();
                 TestScreening();
                 TestPhotos();
+                TestImagePolicy();
+                TestBrowser();
+                TestFormats();
                 TestVideos();
                 TestWorkflow();
                 TestWorkspace();

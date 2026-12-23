@@ -56,7 +56,10 @@ namespace LightPress
                 Theme.Apply(win.Window, false);
                 Shot(win, "day", 1430, 884);
                 win.Find<Button>("Options").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Shot(win, "advanced", 1430, 1050);
+                Shot(win, "advanced", 1430, 1520);
+                Theme.Apply(win.Window, true);
+                win.Find<Button>("EngineToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Shot(win, "settings", 1430, 1820);
                 win.Find<Button>("Options").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Shot(win, "compact", 974, 630);
                 Console.WriteLine("PASS WPF layouts");

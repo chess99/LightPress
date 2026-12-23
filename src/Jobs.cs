@@ -42,6 +42,7 @@ namespace LightPress
             searchTimer.Stop();
             query = "";
             Find<RadioButton>("All").IsChecked = true;
+            Find<RadioButton>("AnyStatus").IsChecked = true;
             updating = false;
             ApplyLimits();
         }
@@ -56,7 +57,7 @@ namespace LightPress
         {
             var row = (Media)obj;
             if (!row.Meets(minPhoto, minVideo)) return false;
-            if ((filter == 1 && row.Video) || (filter == 2 && !row.Video) ||
+            if ((mediaType == 1 && row.Video) || (mediaType == 2 && !row.Video) ||
                 (filter == 3 && row.Status != State.Recommended) || (filter == 4 && row.Status != State.Saved) ||
                 (filter == 5 && (!row.CanSelect || !row.ForReview)))
                 return false;
@@ -65,13 +66,14 @@ namespace LightPress
 
         internal void SetResults(List<Media> results, bool stopped = false, ScanStats stats = null)
         {
-            anchor = null;
+            ClearPreview();
             scanStats = stats;
             foreach (var old in rows) old.PropertyChanged -= Changed;
             rows = results;
             foreach (var row in rows) row.PropertyChanged += Changed;
             Text("ScanLabel").Text = "重新扫描";
             Find<RadioButton>("All").IsChecked = true;
+            Find<RadioButton>("AnyStatus").IsChecked = true;
             search.Clear();
             query = "";
             view = new ListCollectionView(rows);
@@ -99,12 +101,18 @@ namespace LightPress
             if (!updating && !Busy && args.PropertyName == "Chosen") Totals();
         }
 
+        internal List<Media> CheckedVisible()
+        {
+            return view.Cast<Media>().Where(m => m.Chosen && m.CanSelect).ToList();
+        }
+
         internal void SelectRows(bool choose, bool recommended, bool review = false)
         {
             if (Busy || view == null) return;
             updating = true;
             foreach (Media row in rows)
             {
+                if (mediaType == 1 && row.Video || mediaType == 2 && !row.Video) continue;
                 if (review) row.Chosen = row.ForReview && Matches(row);
                 else if (recommended) row.Chosen = row.Status == State.Recommended && Matches(row);
                 else if (Matches(row)) row.Chosen = choose;
@@ -129,7 +137,7 @@ namespace LightPress
         void Totals()
         {
             if (view == null) return;
-            int chosen = 0, visible = 0, available = 0, tested = 0, good = 0, done = 0;
+            int chosen = 0, available = 0, tested = 0, good = 0, done = 0;
             int videos = 0, chosenVideos = 0, withRate = 0, sizeMatches = 0;
             int flagged = 0;
             bool hasAnalysis = false, visibleAnalysis = false, hasSizes = false;
@@ -140,7 +148,8 @@ namespace LightPress
                 if (row.Status == State.Saved) done++;
                 if (row.Analysis != null) hasAnalysis = true;
                 if (row.Meets(minPhoto, minVideo)) sizeMatches++;
-                if (Matches(row))
+                bool inList = Matches(row);
+                if (inList)
                 {
                     if (row.Analysis != null) visibleAnalysis = true;
                     if (row.ForReview && row.CanSelect) flagged++;
@@ -165,10 +174,9 @@ namespace LightPress
                         }
                     }
                     if (row.CanSelect) available++;
-                    if (row.Chosen) visible++;
                     if (row.Status == State.Recommended) good++;
                 }
-                if (!row.Chosen) continue;
+                if (!row.Chosen || !inList) continue;
                 chosen++;
                 bytes += row.Bytes;
                 if (row.Status == State.Recommended || row.Status == State.LittleGain)
@@ -192,7 +200,7 @@ namespace LightPress
                 switch (col.SortMemberPath)
                 {
                     case "PixelBits": case "DensityRatio": show = withPhoto > 0; break;
-                    case "BitsPerSecond": show = withRate > 0 || filter == 2; break;
+                    case "BitsPerSecond": show = withRate > 0 || mediaType == 2; break;
                     case "ReviewOrder": show = visibleAnalysis; break;
                     case "After": case "Ratio": show = hasSizes || (!visibleAnalysis && withPhoto == 0); break;
                     default: continue;
@@ -206,9 +214,8 @@ namespace LightPress
                 filter == 4 ? "压缩完成的文件会显示在这里" :
                 filter == 5 ? "当前列表没有待复核的项目" : "当前扫描结果中没有这类文件";
             allCheck.IsEnabled = available != 0;
-            allCheck.IsChecked = visible == 0 ? (bool?)false : (visible == available ? (bool?)true : null);
-            Text("Selection").Text = "已选 " + chosen.ToString("N0") + " 项  ·  " + Display.Size(bytes) +
-                (chosen == visible ? "" : "  （含隐藏 " + (chosen - visible) + " 项）");
+            allCheck.IsChecked = chosen == 0 ? (bool?)false : (chosen == available ? (bool?)true : null);
+            Text("Selection").Text = "本页勾选 " + chosen.ToString("N0") + " 项  ·  " + Display.Size(bytes);
             Text("Summary").Text = tested > 0 ? "预计减小 " + Display.Size(saved) +
                 (tested == chosen ? "" : "  ·  已试压 " + tested + " 项") :
                 (done > 0 && chosen == 0 ? "点击行尾的 ··· 查看文件位置" : "勾选后可试压，或直接压缩");
@@ -359,7 +366,7 @@ namespace LightPress
         internal async Task Inspect()
         {
             if (Busy || view == null) return;
-            var items = rows.Where(x => x.Chosen).ToList();
+            var items = CheckedVisible();
             if (items.Count == 0) return;
             var token = Begin("正在抽样…", false);
             int completed = 0, review = 0, failed = 0;
@@ -394,25 +401,25 @@ namespace LightPress
         internal async Task Process(bool trial)
         {
             if (Busy) return;
-            var items = rows.Where(x => x.Chosen).ToList();
+            var items = CheckedVisible();
             if (items.Count == 0) return;
+            ClearPreview();
             bool replace = On("Overwrite");
             if (items.All(x => x.Video) && !encoder.Available)
             {
                 Notice(encoder.Diagnosis ?? "正在检测编码器，请稍后再试。");
                 return;
             }
-            int hidden = items.Count(x => !Matches(x));
-            if (!trial && (replace || hidden != 0))
+            if (!trial && (replace || (items.Any(x => x.Video) && items.Any(x => !x.Video))))
             {
                 string prompt = "将处理 " + items.Count + " 项" +
-                    (hidden == 0 ? "。" : "，含当前列表外的 " + hidden + " 项。") +
+                    "（图片 " + items.Count(x => !x.Video) + "，视频 " + items.Count(x => x.Video) + "）。" +
                     (replace ? "\n\n校验通过后，原件移至同目录的「压缩前备份」。格式和扩展名可能变化，图片元数据可能丢失。保留备份期间仍占用空间。" : "") +
                     "\n\n确认开始压缩？";
                 if (MessageBox.Show(Window, prompt, "轻压", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             }
-            var processor = new Processor(Quality, replace, trial, encoder);
+            var processor = new Processor(Quality, replace, trial, encoder) { Format = outputFormat, LongEdge = photoEdge, Policy = policy };
             var token = Begin(trial ? "准备试压…" : "准备压缩…", false);
             int complete = 0, low = 0, skipped = 0, failed = 0;
             long gain = 0;
@@ -447,21 +454,21 @@ namespace LightPress
                         else
                         {
                             complete++;
-                            gain += Math.Max(0, row.Bytes - row.After);
+                            gain += row.Bytes - row.After;
                         }
                     }
                     catch (OperationCanceledException) { row.Update(); break; }
                 }
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
                     "  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
-                    "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
+                    "已保存 " + complete + " 项，文件" + (gain < 0 ? "增加 " : "减小 ") + Display.Size(Math.Abs(gain)));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项  ·  " + firstIssue;
                 if (!trial && complete > 0) message += replace ? "  ·  原件已备份" : "  ·  已保留原件";
             }
             catch (Exception ex) { message = "任务中断：" + ex.Message; }
             finally
             {
-                if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("All").IsChecked = true;
+                if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("AnyStatus").IsChecked = true;
                 Finish(message);
             }
         }

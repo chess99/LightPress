@@ -37,6 +37,9 @@ namespace LightPress
         public readonly bool Replace;
         public readonly bool Trial;
         readonly VideoEncoder encoder;
+        internal string Format = "JPG";
+        internal int LongEdge;
+        internal ImagePolicy Policy { get; set; }
 
         public Processor(int quality, bool replace, bool trial, VideoEncoder tools)
         {
@@ -106,8 +109,8 @@ namespace LightPress
             token.ThrowIfCancellationRequested();
             CheckSource(item);
             if (item.Video && (encoder == null || !encoder.Available))
-                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 NVIDIA NVENC 编码器。");
-            string ext = item.Video ? VideoEncoder.Extension(item.Source) : ".jpg";
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和所选编码器。");
+            string ext = item.Video ? VideoEncoder.Extension(item.Source) : PictureOutput.Extension(item, Format, token);
             string sourcePath = MediaPaths.ForIO(item.Source);
             string folder = MediaPaths.ForIO(Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies));
             string target = MediaPaths.ForIO(Path.Combine(folder, Path.GetFileNameWithoutExtension(item.Source) + ext));
@@ -140,8 +143,10 @@ namespace LightPress
                     CheckSource(item);
                     if (item.Video)
                         length = encoder.Convert(sourcePath, item.Bytes, temp, ext, Trial, Replace, token, report, out sampled, out facts);
+                    else if (Policy != null && ImagePolicy.Tool != null)
+                        length = Policy.Convert(item, source, Trial ? null : temp, ext, LongEdge, Quality, token, out note);
                     else
-                        length = Photo.Convert(source, Trial ? null : temp, Quality, Replace, token, out note);
+                        length = Photo.Convert(source, Trial ? null : temp, Quality, Replace, token, out note, ext, LongEdge, encoder);
                     token.ThrowIfCancellationRequested();
                     CheckSource(item);
                     if (length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
@@ -153,8 +158,23 @@ namespace LightPress
                         return new Result(recommended ? State.Recommended : State.LittleGain, text + note, length)
                             { Estimated = sampled, Facts = facts };
                     }
-                    if (length >= item.Bytes) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
-                    File.SetLastWriteTimeUtc(temp, item.ModifiedUtc);
+                    bool conversion = item.Video ? encoder.HeightLimit > 0 || encoder.FrameLimit > 0 :
+                        LongEdge > 0 || (Policy != null && !Policy.Same(ImagePolicy.Defaults())) ||
+                        (Format != "JPG" && Format != "Original" &&
+                            !String.Equals(ext, Path.GetExtension(item.Source), StringComparison.OrdinalIgnoreCase));
+                    if (length >= item.Bytes && (Replace || !conversion)) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
+                    if (item.Video || Policy == null || Policy.Dates)
+                    {
+                        if (!item.Video && Policy != null)
+                            File.SetCreationTimeUtc(temp, File.GetCreationTimeUtc(sourcePath));
+                        File.SetLastWriteTimeUtc(temp, item.ModifiedUtc);
+                    }
+                    else
+                    {
+                        DateTime now = DateTime.UtcNow;
+                        File.SetCreationTimeUtc(temp, now);
+                        File.SetLastWriteTimeUtc(temp, now);
+                    }
                 }
                 CheckFolder(folder);
                 if (!Replace) Directory.CreateDirectory(folder);

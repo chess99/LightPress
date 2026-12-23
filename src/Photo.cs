@@ -154,31 +154,17 @@ namespace LightPress
         }
 
         internal static long Convert(Stream source, string output, int quality, bool replace,
-                                     CancellationToken token, out string note)
+                                     CancellationToken token, out string note, string ext = ".jpg", int maximum = 0, VideoEncoder tools = null)
         {
             BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand, token);
             CheckSize(frame.PixelWidth, frame.PixelHeight);
 
             var metadata = frame.Metadata as BitmapMetadata;
-            var image = Upright(Matte(frame, replace, token, out note), Orientation(metadata));
+            note = "";
+            var input = PictureOutput.Jpeg(ext) ? Matte(frame, replace, token, out note) : frame;
+            var image = PictureOutput.Scale(Upright(input, Orientation(metadata)), maximum);
             token.ThrowIfCancellationRequested();
-            var encoder = new JpegBitmapEncoder { QualityLevel = quality };
-            encoder.Frames.Add(BitmapFrame.Create(image, null, null, null));
-            using (Stream dest = output == null ? (Stream)new MemoryStream() :
-                new FileStream(output, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
-            {
-                encoder.Save(dest);
-                token.ThrowIfCancellationRequested();
-                dest.Position = 0;
-                var picture = new JpegBitmapDecoder(dest, BitmapCreateOptions.IgnoreImageCache,
-                    BitmapCacheOption.OnLoad).Frames[0];
-                if (picture.PixelWidth != image.PixelWidth || picture.PixelHeight != image.PixelHeight)
-                    throw new InvalidDataException("JPG 尺寸校验失败。");
-                // Force pixel decoding even if the codec deferred it until first use.
-                var line = new byte[picture.PixelWidth * 4];
-                picture.CopyPixels(new Int32Rect(0, picture.PixelHeight - 1, picture.PixelWidth, 1), line, line.Length, 0);
-                return dest.Length;
-            }
+            return PictureOutput.Save(image, frame, ext, output, quality, tools, token);
         }
     }
 }
