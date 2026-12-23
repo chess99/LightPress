@@ -500,6 +500,7 @@ namespace LightPress
                 TestVideos();
                 TestWorkflow();
                 TestWorkspace();
+                TestRecommendations();
                 TestOptimizations();
                 Expect(Directory.GetFiles(MediaPaths.Extended(work), "*.tmp", SearchOption.AllDirectories).Length == 0, "no leftover temporary files");
                 Console.WriteLine("Passed " + passed + " checks");

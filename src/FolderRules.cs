@@ -85,7 +85,7 @@ namespace LightPress
             UpdateRulesLabel();
             if (view == null) return;
             int before = excludedCount;
-            bool recalc = false;
+            bool recalc = false, rates = false;
             updating = true;
             try
             {
@@ -98,14 +98,16 @@ namespace LightPress
                     row.Excluded = blocked;
                     if (blocked) row.Chosen = false;
                     if (row.Picture != null) recalc = true;
+                    if (row.Facts != null) rates = true;
                 }
             }
             finally { updating = false; }
             if (previewRow != null && previewRow.Excluded) ClosePreview();
             ClearPreview();
             Refresh(true);
-            if (recalc && (photoRead == null || photoRead.Grouping))
-                GroupsReady = RebuildGroupsAfterExclusion();
+            recalc = recalc && (photoRead == null || photoRead.Grouping);
+            rates = rates && (videoRead == null || videoRead.Grouping);
+            if (recalc || rates) GroupsReady = RebuildGroupsAfterExclusion(recalc, rates);
             if (add && quick)
             {
                 undoFolder = folder;
@@ -121,11 +123,12 @@ namespace LightPress
             }
         }
 
-        async Task RebuildGroupsAfterExclusion()
+        async Task RebuildGroupsAfterExclusion(bool pictures, bool rates)
         {
             try
             {
-                await Regroup();
+                if (pictures) await Regroup();
+                if (rates) await RegroupVideos();
                 if (!scanning)
                 {
                     if (order == "DensityRatio" || order == "Priority") Refresh(true);

@@ -19,6 +19,8 @@ namespace LightPress
         public bool HasResult { get { return File.Status != State.Ready || File.Detail != File.Source; } }
         public string Rate { get; private set; }
         public string ReadError { get; private set; }
+        public bool HasPriority { get { return File.Priority > 0; } }
+        public string Priority { get { return HasPriority ? File.PriorityReason : ""; } }
         public string Outcome { get; private set; }
         public string Note { get; private set; }
 
@@ -44,7 +46,7 @@ namespace LightPress
             ReadError = error == null ? "" : (row.Video ? "码率读取失败  " : "图片参数读取失败  ") + error;
             Rate = video == null ? "" : (video.Total ? "估算总码率（含音频）" : "视频轨平均码率") + "   " + row.Rate + " Mb/s";
             Outcome = row.After <= 0 ? "" : row.Size + "  →  " + row.NewSize + "    " +
-                (row.Ratio > 0 ? "节省 " : "") + row.Reduction;
+                (row.Ratio > 0 ? "节省 " + row.SpaceSaved + "（" + row.Reduction + "）" : row.Reduction);
             Note = row.Detail == row.Source || row.Detail == row.Label ? "" : row.Detail;
         }
 
@@ -83,6 +85,7 @@ namespace LightPress
             if (Rate.Length > 0) lines.Add(Rate);
             if (ReadError.Length > 0) lines.Add(ReadError);
             if (HasAnalysis) lines.Add("冗余分析   ·   " + File.Analysis.Label);
+            if (HasPriority) lines.Add("优先级   ·   " + File.PriorityText + "\n" + Priority);
             if (HasResult) lines.Add((File.Label + "   " + Outcome).TrimEnd());
             if (Note.Length > 0) lines.Add(Note);
             return string.Join(Environment.NewLine, lines);

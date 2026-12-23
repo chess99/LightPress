@@ -189,10 +189,9 @@ namespace LightPress
                 if (stage.Length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
                 if (Trial)
                 {
-                    bool recommended = (double)stage.Length / stage.Item.Bytes <= 0.95;
+                    var trialStatus = stage.Item.TrialStatus(stage.Length);
                     string text = stage.Plan.Sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
-                    if (!recommended) text += "预计节省不足 5%。";
-                    return new Result(recommended ? State.Recommended : State.LittleGain, text, stage.Length)
+                    return new Result(trialStatus, text, stage.Length)
                         { Estimated = stage.Plan.Sampled, Facts = stage.Plan.Facts };
                 }
                 if (stage.Length >= stage.Item.Bytes && (Replace || !encoder.ChangesVideo(stage.Plan.Facts)))
@@ -325,7 +324,7 @@ namespace LightPress
                             bool capture = Trial && trialCache != null;
                             length = Photo.Convert(source, Trial ? null : temp, Quality, Replace, !Trial, capture, token,
                                 out note, out encodedBytes, out w, out h);
-                            if (capture && encodedBytes != null && (double)length / item.Bytes <= 0.95)
+                            if (capture && encodedBytes != null && length < item.Bytes)
                                 trialCache.Put(item, Quality, Replace, new TrialCache.Entry(encodedBytes, note, w, h));
                         }
                         token.ThrowIfCancellationRequested();
@@ -333,10 +332,9 @@ namespace LightPress
                         if (length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
                         if (Trial)
                         {
-                            bool recommended = (double)length / item.Bytes <= 0.95;
+                            var trialStatus = item.TrialStatus(length);
                             string text = sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
-                            if (!recommended) text += "预计节省不足 5%。";
-                            return new Result(recommended ? State.Recommended : State.LittleGain, text + note, length)
+                            return new Result(trialStatus, text + note, length)
                                 { Estimated = sampled, Facts = facts };
                         }
                         bool conversion = item.Video ? encoder.ChangesVideo(facts) :

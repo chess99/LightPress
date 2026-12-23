@@ -79,6 +79,7 @@ namespace LightPress
             excludedCount = 0;
             foreach (var row in rows)
             {
+                row.SetRecommendations(recommendations, true);
                 row.PropertyChanged += selectionChanged;
                 row.Excluded = exclusions.MatchesFile(row.Source);
                 if (row.Excluded) { row.Chosen = false; excludedCount++; }
@@ -211,7 +212,7 @@ namespace LightPress
             Show("Stop", false);
             Activity(message);
             if (skipRefresh || (filter <= 2 && order != "ReviewOrder" && order != "After" &&
-                order != "Ratio" && order != "Status" && order != "Priority" && order != "PixelCount")) Totals();
+                order != "SavedBytes" && order != "Ratio" && order != "Status" && order != "Priority" && order != "PixelCount")) Totals();
             else Refresh(true);
             CloseWhenIdle();
         }
@@ -425,6 +426,7 @@ namespace LightPress
                         (failed == 0 ? "" : "  ·  无法分析 " + failed + " 项") + "  ·  点击分析结果查看依据";
                 Finish(message);
             }
+            if (videos.Count != 0) await RefreshRateGroups();
         }
 
         sealed class ProcessUpdate
@@ -433,6 +435,11 @@ namespace LightPress
             internal Result Done;
             internal bool Working;
             internal string WorkingText;
+        }
+
+        string TrialSummary(int passed, int below)
+        {
+            return "达标 " + passed + " 项，未达标 " + below + " 项  ·  " + recommendations.Settings.Criteria;
         }
 
         internal async Task Process(bool trial)
@@ -550,7 +557,7 @@ namespace LightPress
                 batching = false;
                 drain();
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
-                    "  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
+                    "  ·  " + (trial ? TrialSummary(complete, low) :
                     "已保存 " + complete + " 项，文件" + (gain < 0 ? "增加 " : "减小 ") + Display.Size(Math.Abs(gain)));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
                 if (!trial && complete > 0) message += replace ? "  ·  原件已备份" : "  ·  已保留原件";
@@ -559,7 +566,7 @@ namespace LightPress
             {
                 batching = false;
                 drain();
-                message = "已停止  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
+                message = "已停止  ·  " + (trial ? TrialSummary(complete, low) :
                     "已保存 " + complete + " 项，文件" + (gain < 0 ? "增加 " : "减小 ") + Display.Size(Math.Abs(gain)));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
             }
@@ -577,6 +584,7 @@ namespace LightPress
                 if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("AnyStatus").IsChecked = true;
                 Finish(message);
             }
+            if (videos.Count != 0) await RefreshRateGroups();
         }
 
         // 3-stage video pipeline:

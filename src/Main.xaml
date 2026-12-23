@@ -293,14 +293,13 @@
                 <StackPanel Orientation="Horizontal">
                   <RadioButton x:Name="AnyStatus" GroupName="Status" Content="不限" IsChecked="True" ToolTip="不限处理状态"/>
                   <RadioButton x:Name="ReviewFilter" GroupName="Status" Content="待复核" MinWidth="62" Visibility="Collapsed" ToolTip="抽样发现缩放、量化或重帧线索的未完成文件"/>
-                  <RadioButton x:Name="GoodFilter" GroupName="Status" Content="可省 ≥5%" MinWidth="72" ToolTip="试压后预计可节省至少 5% 的文件"/>
+                  <RadioButton x:Name="GoodFilter" GroupName="Status" Content="试压达标" MinWidth="72"/>
                   <RadioButton x:Name="DoneFilter" GroupName="Status" Content="已完成" MinWidth="62"/>
                 </StackPanel>
               </Border>
               <Button x:Name="PickReview" Style="{StaticResource Flat}" HorizontalAlignment="Right" Height="28" Content="只选待复核项" Visibility="Collapsed"
                       Foreground="{DynamicResource WarnText}" ToolTip="清除其他勾选，只选当前列表中有分析线索的文件"/>
-              <Button x:Name="Recommend" Style="{StaticResource Flat}" HorizontalAlignment="Right" Height="28" Content="只选可省 ≥5%"
-                      ToolTip="仅勾选当前列表中试压后预计可节省至少 5% 的文件"/>
+              <Button x:Name="Recommend" Style="{StaticResource Flat}" HorizontalAlignment="Right" Height="28" Content="只选达标项"/>
             </Grid>
 
             <!-- Main DataGrid -->
@@ -415,17 +414,18 @@
                 <DataGridTextColumn Header="原大小" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding Size}" SortMemberPath="Bytes" Width="74" MinWidth="66" ElementStyle="{StaticResource CellNum}"/>
                 <DataGridTemplateColumn SortMemberPath="Priority" Width="70" MinWidth="68">
                   <DataGridTemplateColumn.Header>
-                    <TextBlock Text="优先级" Margin="10,0,0,0"/>
+                    <TextBlock Text="优先级" Margin="10,0,0,0" ToolTip="试压前查看建议，试压后按节省收益分级。右键设置规则"/>
                   </DataGridTemplateColumn.Header>
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <StackPanel Orientation="Horizontal" Margin="10,0,0,0" ToolTip="{Binding PriorityTip}">
+                      <StackPanel Orientation="Horizontal" Margin="10,0,0,0" Background="Transparent"
+                                  ToolTip="{Binding PriorityTip}" ToolTipService.InitialShowDelay="250" ToolTipService.ShowDuration="30000">
                         <Ellipse Name="Dot" Width="7" Height="7" Fill="{DynamicResource Muted}" Margin="0,0,5,0"/>
                         <TextBlock Text="{Binding PriorityText}" FontSize="12"/>
                       </StackPanel>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Priority}" Value="1"><Setter TargetName="Dot" Property="Fill" Value="#23A579"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Priority}" Value="2"><Setter TargetName="Dot" Property="Fill" Value="#DDB122"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="1"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Sub}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="2"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Accent}"/></DataTrigger>
                         <DataTrigger Binding="{Binding Priority}" Value="3"><Setter TargetName="Dot" Property="Fill" Value="#F48928"/></DataTrigger>
                         <DataTrigger Binding="{Binding Priority}" Value="4"><Setter TargetName="Dot" Property="Fill" Value="#E54852"/></DataTrigger>
                       </DataTemplate.Triggers>
@@ -486,6 +486,12 @@
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="压缩后" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding NewSize}" SortMemberPath="After" Width="78" MinWidth="68" ElementStyle="{StaticResource CellNum}"/>
+                <DataGridTextColumn SortMemberPath="SavedBytes" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding SpaceSaved}"
+                                    ElementStyle="{StaticResource CellNum}" Width="92" MinWidth="84" Visibility="Collapsed">
+                  <DataGridTextColumn.Header>
+                    <TextBlock Text="可省空间" ToolTip="原件与压缩结果的大小差额，≈ 表示抽样估算"/>
+                  </DataGridTextColumn.Header>
+                </DataGridTextColumn>
                 <DataGridTemplateColumn Header="节省" SortMemberPath="Ratio" Width="62" MinWidth="54">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
@@ -720,11 +726,46 @@
                 <UniformGrid Rows="1">
                   <Button x:Name="PictureToggle" Content="图片" Style="{StaticResource Flat}" Height="31"/>
                   <Button x:Name="EngineToggle" Content="视频" Style="{StaticResource Flat}" Height="31"/>
+                  <Button x:Name="RecommendationToggle" Content="筛选与推荐" Style="{StaticResource Flat}" Height="31"/>
                 </UniformGrid>
               </Border>
             </StackPanel>
             <ScrollViewer Grid.Row="1" x:Name="OptionScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,5,0">
               <StackPanel>
+                <StackPanel x:Name="RecommendationSettings" Visibility="Collapsed">
+                  <TextBlock Text="推荐策略" FontWeight="Bold"/>
+                  <Border Background="{DynamicResource SubtleBg}" Padding="3" CornerRadius="7" Margin="0,8,0,8">
+                    <UniformGrid Rows="1">
+                      <RadioButton x:Name="ModeSmart" GroupName="RecommendationMode" Content="智能推荐" IsChecked="True"/>
+                      <RadioButton x:Name="ModeSpace" GroupName="RecommendationMode" Content="容量优先"/>
+                      <RadioButton x:Name="ModeRatio" GroupName="RecommendationMode" Content="比例优先"/>
+                      <RadioButton x:Name="ModeCustom" GroupName="RecommendationMode" Content="自定义"/>
+                    </UniformGrid>
+                  </Border>
+                  <TextBlock x:Name="ModeHint" Foreground="{DynamicResource Sub}" FontSize="12" LineHeight="18" TextWrapping="Wrap"/>
+                  <Border Style="{StaticResource Divider}" Margin="0,15"/>
+                  <TextBlock Text="试压达标条件" FontWeight="Bold"/>
+                  <UniformGrid Rows="1" Margin="0,10,0,8">
+                    <DockPanel Margin="0,0,14,0">
+                      <TextBlock Text="最低节省比例" VerticalAlignment="Center"/>
+                      <TextBlock Text="%" DockPanel.Dock="Right" Foreground="{DynamicResource Sub}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                      <TextBox x:Name="MinSavingPercent" TextAlignment="Right" MaxLength="2" Margin="10,0,0,0" AutomationProperties.Name="最低节省百分比"/>
+                    </DockPanel>
+                    <DockPanel>
+                      <TextBlock Text="最低节省容量" VerticalAlignment="Center"/>
+                      <TextBlock Text="MB" DockPanel.Dock="Right" Foreground="{DynamicResource Sub}" VerticalAlignment="Center" Margin="6,0,0,0"/>
+                      <TextBox x:Name="MinSavingMB" TextAlignment="Right" MaxLength="7" Margin="10,0,0,0" AutomationProperties.Name="最低节省容量（MB）"/>
+                    </DockPanel>
+                  </UniformGrid>
+                  <TextBlock x:Name="ThresholdHint" TextWrapping="Wrap" LineHeight="18" FontSize="12" Foreground="{DynamicResource Sub}"/>
+                  <Border Style="{StaticResource Divider}" Margin="0,15"/>
+                  <TextBlock Text="试压前的判断依据" FontWeight="Bold"/>
+                  <StackPanel Margin="0,10,0,0">
+                    <CheckBox x:Name="LowerLowRate" Padding="9,0" Content="降低低码率视频的试压优先级" Margin="0,0,0,7"/>
+                    <CheckBox x:Name="IncludeFindings" Padding="9,0" Content="参考冗余分析线索"/>
+                  </StackPanel>
+                  <TextBlock x:Name="FactorHint" Margin="0,9,0,0" TextWrapping="Wrap" Foreground="{DynamicResource Sub}" FontSize="12" LineHeight="18"/>
+                </StackPanel>
                 <StackPanel x:Name="PictureSettings">
                   <DockPanel>
                     <TextBlock x:Name="QualityNumber" DockPanel.Dock="Right" FontWeight="Bold"/>

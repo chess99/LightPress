@@ -51,7 +51,7 @@ namespace LightPress
                 win.Find<Border>("Activity").Visibility = Visibility.Visible;
                 win.Find<ProgressBar>("Progress").Visibility = Visibility.Collapsed;
                 win.Find<Button>("Stop").Visibility = Visibility.Collapsed;
-                win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  预计可省 ≥5% 的有 3 项，收益低 1 项";
+                win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  达标 3 项，未达标 1 项  ·  节省至少 5%";
                 Shot(win, "results", 1270, 805);
                 win.ApplyTheme(true, false);
                 Shot(win, "night", 1430, 884);

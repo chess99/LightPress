@@ -156,6 +156,8 @@
           Content="按实际格式和像素数分组，比较每像素占用。至少 5 张时参考同组中位数和差异大小，否则只看格式参考线。点行尾「···」中的「查看详情」可查看依据。"/>
       <HeaderedContentControl Header="读取码率"
           Content="码率用于排序和挑选视频。带 ≈ 的数值为含音频的估算总码率。相同码率下，不同画面的压缩收益可能相差很大。"/>
+      <HeaderedContentControl Header="试压优先级"
+          Content="悬停查看判断依据。保持原尺寸和帧率时，低码率视频会降低试压优先级。「缩小后相近」等线索仍在「待复核」中保留。"/>
       <HeaderedContentControl Header="后台任务"
           Content="两项任务可同时运行，各自读取当前列表中已勾选的同类文件。该类型未勾选时，读取此类全部待处理文件。启动后筛选不影响范围，可分别暂停或停止，保存时会暂停读取。"/>
       <HeaderedContentControl Header="冗余分析"
@@ -168,7 +170,9 @@
       <HeaderedContentControl Header="调整压缩设置"
           Content="在「更多设置」中选择格式、尺寸、帧率和编码器。默认保留原尺寸和帧率。图片处理可能丢失元数据，转换格式或缩放后的副本也可能变大。"/>
       <HeaderedContentControl Header="读懂试压结果"
-          Content="图片和不超过 30 秒的视频会完整试压。更长的视频取三段各 4 秒的画面估算，结果带 ≈。点「可省 ≥5%」可筛出预计节省至少 5% 的文件。"/>
+          Content="图片和不超过 30 秒的视频会完整试压。更长的视频取三段各 4 秒的画面估算，结果带 ≈。点「可省空间」按能减小的体积排序。"/>
+      <HeaderedContentControl Header="筛选与推荐"
+          Content="默认筛选节省至少 5% 的文件。右键点击「优先级」表头，可设置最低节省比例和容量，两项须同时满足。修改门槛会直接更新已有试压结果。"/>
       <HeaderedContentControl Header="另存副本"
           Content="默认写入原目录下的「轻压输出」文件夹。清理原件前，请先抽查副本的清晰度、色彩和文件信息。"/>
       <HeaderedContentControl Header="覆盖与备份"

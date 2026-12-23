@@ -134,6 +134,13 @@
       <TextBlock Text="冗余分析" Style="{StaticResource Heading}" Margin="0,0,18,0"/>
       <TextBlock Text="{Binding File.Analysis.Label}" VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/>
     </DockPanel>
+    <StackPanel Margin="0,15,0,0" Visibility="{Binding HasPriority,Converter={StaticResource Visible}}">
+      <DockPanel>
+        <TextBlock Text="优先级" Style="{StaticResource Heading}" Margin="0,0,18,0"/>
+        <TextBlock Text="{Binding File.PriorityText}" VerticalAlignment="Center" Foreground="{DynamicResource Ink}"/>
+      </DockPanel>
+      <TextBox Style="{StaticResource Extra}" Text="{Binding Priority,Mode=OneWay}" Margin="0,6,0,0"/>
+    </StackPanel>
     <Border x:Name="Result" Visibility="{Binding HasResult,Converter={StaticResource Visible}}" Margin="0,16,0,0"
             BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="0,15,0,0">
       <StackPanel>

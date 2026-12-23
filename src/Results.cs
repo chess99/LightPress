@@ -131,7 +131,7 @@ namespace LightPress
             Text("NoMatches").Text = total == 0 ? "当前结果已全部排除，可在「排除目录」中恢复" :
                 c.sizeMatches == 0 ? "当前类型或大小条件下没有结果" :
                 query.Length > 0 ? "没有找到匹配的文件，试试其他关键词" :
-                filter == 3 ? "试压后，预计节省至少 5% 的文件会显示在这里" :
+                filter == 3 ? "暂无达标的试压结果。当前条件为" + recommendations.Settings.Criteria :
                 filter == 4 ? "压缩完成的文件会显示在这里" :
                 filter == 5 ? "当前列表没有待复核的项目" : "当前扫描结果中没有这类文件";
             bool prioritizeReview = c.flagged > 0 && (c.good == 0 || filter == 5);

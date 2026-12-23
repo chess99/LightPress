@@ -31,13 +31,13 @@ namespace LightPress
                 "JPG 不支持透明，删除时填白。渐进仅用于 JPG、PNG。CMYK 仅用于 JPG、TIF。";
         }
 
-        void ExpandVideo(bool show)
+        void SelectOptionTab(string tab)
         {
-            Show("EngineSettings", show);
-            Show("PictureSettings", !show);
-            foreach (string id in new[] { "PictureToggle", "EngineToggle" })
+            foreach (string name in new[] { "Picture", "Engine", "Recommendation" })
             {
-                bool selected = (id == "EngineToggle") == show;
+                bool selected = name == tab;
+                Show(name + "Settings", selected);
+                string id = name + "Toggle";
                 Btn(id).SetResourceReference(Control.BackgroundProperty, selected ? "CardBg" : "SubtleBg");
                 Btn(id).SetResourceReference(Control.ForegroundProperty, selected ? "Accent" : "Sub");
                 Btn(id).FontWeight = selected ? FontWeights.Bold : FontWeights.Normal;
@@ -93,7 +93,8 @@ namespace LightPress
             ShowPolicy(policy);
             SetLimits(outputFormat, photoEdge, encoder.Cpu, encoder.FrameLimit, encoder.HeightLimit);
             LoadOptions(Quality, encoder.Codec, encoder.Cq, encoder.Preset);
-            ExpandVideo(video);
+            ShowRecommendations(recommendations.Settings);
+            SelectOptionTab(video ? "Engine" : "Picture");
             Btn(video ? "EngineToggle" : "PictureToggle").Focus();
         }
 
@@ -106,6 +107,8 @@ namespace LightPress
                 Notice("请输入 0 至 65535 的长边像素值。");
                 return;
             }
+            var rules = ReadRecommendations();
+            if (rules == null) { SelectOptionTab("Recommendation"); return; }
             var format = new[] { "JPG", "PNG", "WEBP", "TIF", "Original" }.First(x => On("Out" + x));
             var next = new ImagePolicy(On("MetadataOn"), On("AlphaOn"), On("DatesOn"), On("ProgressiveOn"),
                 On("CMYKSpace") ? "CMYK" : On("SrgbSpace") ? "sRGB" : "Original");
@@ -153,19 +156,24 @@ namespace LightPress
             int height = new[] { 0, 480, 720, 1080, 1440, 2160 }.First(x => On("Res" + x));
             bool cpu = On("Cpu");
             if (codec == encoder.Codec && cq == encoder.Cq && p == encoder.Preset && cpu == encoder.Cpu &&
-                fps == encoder.FrameLimit && height == encoder.HeightLimit) return;
+                fps == encoder.FrameLimit && height == encoder.HeightLimit)
+            {
+                ApplyRecommendations(rules, false);
+                return;
+            }
             encoder.Configure(codec, cq, p, cpu, fps, height);
             Btn("VideoOptions").Content = (cpu ? "CPU" : "NVENC") + "  ·  " + encoder.Description + "   ›";
             Text("VideoSummary").Text = (height == 0 ? "原分辨率" : "≤ " + height + "p") + "  ·  " +
                 (fps == 0 ? "原帧率" : "≤ " + fps + " fps");
             foreach (var row in rows.Where(x => x.Video && x.CanSelect)) row.Update();
-            Refresh();
+            ApplyRecommendations(rules, true);
             await DetectEncoder();
             if (!encoder.Available) Notice(encoder.Diagnosis);
         }
 
         void SetupWorkspace()
         {
+            SetupRecommendations();
             FollowSystem();
             foreach (var name in new[] { "OutJPG", "OutPNG", "OutTIF", "OutWEBP", "OutOriginal" })
                 Find<RadioButton>(name).Checked += (s,e) => {
@@ -174,15 +182,24 @@ namespace LightPress
                     Text("QualityNumber").Text = quality ? Find<Slider>("QualityInput").Value.ToString() : "无损";
                 };
             Btn("CancelOptions").Click += (s,e) => ToggleOptions();
-            Btn("PictureToggle").Click += (s,e) => ExpandVideo(false);
+            Btn("PictureToggle").Click += (s,e) => SelectOptionTab("Picture");
             Text("OptionsTitle").MouseLeftButtonUp += (s, e) => ToggleOptions();
             Btn("VideoOptions").Click += (s, e) => {
-                if (Find<Border>("Advanced").IsVisible) ExpandVideo(true);
+                if (Find<Border>("Advanced").IsVisible) SelectOptionTab("Engine");
                 else ToggleOptions(true);
             };
-            Btn("EngineToggle").Click += (s, e) => ExpandVideo(true);
+            Btn("EngineToggle").Click += (s, e) => SelectOptionTab("Engine");
             Btn("Options").Click += (s, e) => ToggleOptions();
-            Btn("Defaults").Click += (s, e) => { ShowPolicy(ImagePolicy.Defaults()); SetLimits("JPG", 0, false, 0, 0); LoadOptions(95, "hevc", 21, 4); };
+            Btn("Defaults").Click += (s, e) => {
+                if (Find<StackPanel>("RecommendationSettings").Visibility == Visibility.Visible)
+                {
+                    ShowRecommendations(RecommendationSettings.Default);
+                    return;
+                }
+                ShowPolicy(ImagePolicy.Defaults());
+                SetLimits("JPG", 0, false, 0, 0);
+                LoadOptions(95, "hevc", 21, 4);
+            };
             Find<RadioButton>("Cpu").Checked += (s, e) => Text("RateLabel").Text = "CRF  ·  越低越清晰";
             Find<RadioButton>("Gpu").Checked += (s, e) => Text("RateLabel").Text = "CQ  ·  越低越清晰";
             Btn("Apply").Click += async (s, e) => await ApplyOptions();

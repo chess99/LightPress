@@ -30,7 +30,7 @@ namespace LightPress
         {
             internal Media Row;
             internal double Key, Secondary;
-            internal bool Large;
+            internal bool Large, Missing;
         }
 
         internal static void SortSnapshot(List<Media> items, string field, ListSortDirection dir, bool peers, CancellationToken token)
@@ -40,13 +40,13 @@ namespace LightPress
             {
                 token.ThrowIfCancellationRequested();
                 var row = items[i];
-                var entry = new Entry { Row = row };
+                var entry = new Entry { Row = row, Missing = MissingResult(row, field) };
                 var picture = row.Picture;
                 var group = row.Peers;
                 switch (field)
                 {
                     case "PixelCount": entry.Key = row.PixelCount; break;
-                    case "Priority": entry.Key = row.Priority; break;
+                    case "Priority": entry.Key = row.Priority; entry.Secondary = row.PriorityTieBreak; break;
                     case "BitsPerSecond": var vf = row.Facts; entry.Key = vf == null ? 0 : vf.BitsPerSecond; break;
                     case "PixelBits": entry.Key = picture == null ? 0 : picture.BitsPerPixel; break;
                     case "DensityRatio":
@@ -56,6 +56,7 @@ namespace LightPress
                         break;
                     case "ReviewOrder": entry.Key = row.ReviewOrder; break;
                     case "After": entry.Key = row.After; break;
+                    case "SavedBytes": entry.Key = row.SavedBytes; break;
                     case "Ratio": entry.Key = row.Ratio; break;
                     case "Status": entry.Key = (int)row.Status; break;
                     default: entry.Key = row.Bytes; break;
@@ -63,14 +64,20 @@ namespace LightPress
                 ranked[i] = entry;
             }
             Array.Sort(ranked, (a,b) => {
+                if (a.Missing != b.Missing) return a.Missing ? 1 : -1;
                 int comparison = peers ? a.Large.CompareTo(b.Large) : 0;
                 if (comparison == 0) comparison = field == "FileFormat" ? string.CompareOrdinal(a.Row.FileFormat, b.Row.FileFormat) : field == "Name" ?
                     string.Compare(a.Row.Name, b.Row.Name, StringComparison.OrdinalIgnoreCase) : a.Key.CompareTo(b.Key);
-                if (peers && comparison == 0) comparison = a.Secondary.CompareTo(b.Secondary);
+                if ((peers || field == "Priority") && comparison == 0) comparison = a.Secondary.CompareTo(b.Secondary);
                 if (comparison == 0) return b.Row.Bytes.CompareTo(a.Row.Bytes);
                 return dir == ListSortDirection.Descending ? -comparison : comparison;
             });
             for (int i = 0; i < items.Count; i++) items[i] = ranked[i].Row;
+        }
+
+        static bool MissingResult(Media row, string field)
+        {
+            return row.After <= 0 && (field == "SavedBytes" || field == "Ratio" || field == "After");
         }
 
         public int Compare(object x, object y)
@@ -87,7 +94,10 @@ namespace LightPress
                 if (m != 0) return m;
                 return b.Bytes.CompareTo(a.Bytes);
             }
+            int missing = MissingResult(a, primaryField).CompareTo(MissingResult(b, primaryField));
+            if (missing != 0) return missing;
             int c = CompareField(a, b, primaryField);
+            if (primaryField == "Priority" && c == 0) c = a.PriorityTieBreak.CompareTo(b.PriorityTieBreak);
             if (direction == ListSortDirection.Descending) c = -c;
             if (c != 0) return c;
             return b.Bytes.CompareTo(a.Bytes);
@@ -107,6 +117,7 @@ namespace LightPress
                 case "DensityRatio": return a.DensityRatio.CompareTo(b.DensityRatio);
                 case "ReviewOrder": return a.ReviewOrder.CompareTo(b.ReviewOrder);
                 case "After": return a.After.CompareTo(b.After);
+                case "SavedBytes": return a.SavedBytes.CompareTo(b.SavedBytes);
                 case "Ratio": return a.Ratio.CompareTo(b.Ratio);
                 case "Status": return a.Status.CompareTo(b.Status);
                 default: return a.Bytes.CompareTo(b.Bytes);
@@ -406,11 +417,12 @@ namespace LightPress
                 timer.Stop();
                 while (library == rows && !scanning && PumpResults(job))
                     await Dispatcher.Yield(DispatcherPriority.Background);
-                if (!video && library == rows && !scanning)
+                if (library == rows && !scanning)
                 {
                     job.Grouping = true;
                     ShowReadStatus(job);
-                    await Regroup();
+                    if (video) await RegroupVideos();
+                    else await Regroup();
                 }
             }
             catch (Exception ex) { error = ex.GetBaseException().Message; }

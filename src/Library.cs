@@ -45,6 +45,15 @@ namespace LightPress
                 (fps > 0 ? " · " + fps.ToString("0.##", CultureInfo.InvariantCulture) + " fps" : "") + " · " + duration;
         }
 
+        internal double Density
+        {
+            get
+            {
+                if (BitsPerSecond <= 0 || Width <= 0 || Height <= 0 || !(Fps > 0)) return 0;
+                return BitsPerSecond / ((double)Width * Height * Fps);
+            }
+        }
+
         public string Rate
         {
             get
@@ -82,16 +91,33 @@ namespace LightPress
             }
         }
 
-        // A measured or sampled saving supersedes weaker screening signals.
-        public int Priority
+        RecommendationPolicy recommendations = RecommendationPolicy.Default;
+        double rateMedian;
+        internal double RelativeRate { get { return rateMedian > 0 && Facts != null && !Facts.Total ? Facts.Density / rateMedian : 0; } }
+
+        internal void SetRateMedian(double median)
         {
-            get
-            {
-                if (After > 0) return Ratio >= .50 ? 4 : Ratio >= .30 ? 3 : Ratio >= .10 ? 2 : 1;
-                if (ForReview || UnusuallyLarge) return ForReview && UnusuallyLarge ? 3 : 2;
-                if (Analysis != null && Analysis.Failure == null && Analysis.Enough) return 1;
-                return 0;
-            }
+            if (rateMedian == median) return;
+            rateMedian = median;
+            Notify("");
+        }
+
+        internal State TrialStatus(long output)
+        {
+            return recommendations.Settings.Accepts(Bytes, output) ? State.Recommended : State.LittleGain;
+        }
+
+        internal void SetRecommendations(RecommendationPolicy policy, bool silent = false)
+        {
+            recommendations = policy;
+            if (Status == State.Recommended || Status == State.LittleGain) Status = TrialStatus(After);
+            if (!silent && (After > 0 || Facts != null || Analysis != null || UnusuallyLarge)) Notify("");
+        }
+
+        public int Priority { get { return recommendations.Grade(this); } }
+        internal double PriorityTieBreak
+        {
+            get { return After <= 0 ? -1 : recommendations.Settings.Mode == RecommendationMode.Ratio ? Ratio : SavedBytes; }
         }
         public string PriorityText
         {
@@ -100,24 +126,18 @@ namespace LightPress
                 switch (Priority)
                 {
                     case 4: return "很高";
-                    case 3: return "偏高";
-                    case 2: return "留意";
+                    case 3: return After > 0 ? "偏高" : "优先";
+                    case 2: return After > 0 ? "达标" : "可试";
                     case 1: return "较低";
                     default: return "待测";
                 }
             }
         }
-        public string PriorityTip
-        {
-            get
-            {
-                if (After > 0) return (Estimated ? "抽样估计" : "编码结果") + " · " + Reduction +
-                    "。绿 <10%，黄 ≥10%，橙 ≥30%，红 ≥50%。节省比例不代表画质。";
-                if (UnusuallyLarge || ForReview) return (UnusuallyLarge ? (Peers.Count < PhotoComparison.Minimum ? "按绝对 BPP 偏高  " : "同组偏大  ") : "") +
-                    (ForReview ? "冗余分析待复核" : "") + "。建议先试压。";
-                return Priority == 1 ? "分析未见明显冗余，仍可试压。" : "证据不足。请先初筛、分析或试压。";
-            }
-        }
+        internal string PriorityReason { get { return recommendations.Explain(this, true); } }
+        public string PriorityTip { get { return recommendations.Explain(this); } }
+        public long SavedBytes { get { return After > 0 ? Math.Max(0, Bytes - After) : 0; } }
+        public string SpaceSaved { get { return After <= 0 ? "—" : (Estimated ? "≈ " : "") + Display.Size(SavedBytes); } }
+
         public string Name { get; private set; }
         public string Folder { get; private set; }
         public string OriginalPath { get { return Backup ?? MediaPaths.ForIO(Source); } }
@@ -176,7 +196,7 @@ namespace LightPress
                     "未提供视频轨码率，按文件大小和时长估算总码率（含音频）" : "视频轨平均码率") + "  " + Rate + " Mb/s" :
                     (ProbeError == null ? "" : "\n码率读取失败  " + ProbeError);
                 return Source + PictureDetails + meta + (Analysis == null ? "" : "\n冗余分析   ·   " + Analysis.Label) +
-                    (Detail == Source ? "" : "\n" + Detail);
+                    (Detail == Source ? "" : "\n" + Detail) + "\n\n优先级 · " + PriorityText + "\n" + PriorityTip;
             }
         }
         public string Output { get; private set; }
@@ -194,8 +214,9 @@ namespace LightPress
                 if (After == Bytes) return "持平";
                 if (Ratio >= .995) return ">99%";
                 if (Ratio < 0.01) return "< 1%";
-                if (Ratio < 0.05) return (Math.Floor(Ratio * 1000) / 10).ToString("0.#", CultureInfo.InvariantCulture) + "%";
-                return Ratio.ToString("0%", CultureInfo.InvariantCulture);
+                // A rounded-up value must not look like a threshold was met.
+                decimal percent = (Bytes - After) * 100m / Bytes;
+                return (Math.Floor(percent * 10) / 10).ToString("0.#", CultureInfo.InvariantCulture) + "%";
             }
         }
         public string Label
@@ -206,7 +227,7 @@ namespace LightPress
                 {
                     case State.Working: return Detail;
                     case State.Recommended: return Estimated ? "已估算" : "已试压";
-                    case State.LittleGain: return "收益低";
+                    case State.LittleGain: return "未达标";
                     case State.Saved: return "已完成";
                     case State.Skipped: return "已跳过";
                     case State.Error: return "失败";
@@ -248,21 +269,21 @@ namespace LightPress
 
         internal void SetFactsSilent(VideoFacts facts, string error = null)
         {
+            if (facts != Facts) rateMedian = 0;
             Facts = facts;
             ProbeError = error;
         }
 
         public void SetFacts(VideoFacts facts, string error = null)
         {
-            Facts = facts;
-            ProbeError = error;
+            SetFactsSilent(facts, error);
             Notify("");
         }
 
         public void SetAnalysis(Inspection result)
         {
             Analysis = result;
-            if (result.Video != null) { Facts = result.Video; ProbeError = null; }
+            if (result.Video != null) SetFactsSilent(result.Video);
             Notify("");
         }
 

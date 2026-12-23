@@ -195,7 +195,7 @@ namespace LightPress
             video.SetFacts(new VideoFacts(33500000, false, "H264", 1920, 1080, 100, 60));
             examples.Insert(0, video);
             ui.SetResults(examples, false, new ScanStats { Files = 9, Matches = 9, Videos = 1 });
-            ui.Find<TextBlock>("ActivityText").Text = "试压完成  ·  预计可省 ≥5% 的有 2 项，收益低 0 项";
+            ui.Find<TextBlock>("ActivityText").Text = "试压完成  ·  达标 2 项，未达标 0 项  ·  节省至少 5%";
             Shot(ui, "mixed");
             Shot(ui, "mixed-compact", 974, 630);
         }
