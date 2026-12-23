@@ -19,7 +19,8 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("轻压")]
 [assembly: AssemblyProduct("LightPress")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyCopyright("Copyright © 2026 chess99 and LightPress contributors · MIT")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
 namespace LightPress
@@ -72,6 +73,19 @@ namespace LightPress
         static Brush Color(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
         void Notice(string message) { MessageBox.Show(Window, message, "轻压", MessageBoxButton.OK, MessageBoxImage.Information); }
 
+        void ShowText(string title, string message)
+        {
+            var panel = new TextBox { Text = message, TextWrapping = TextWrapping.Wrap, IsReadOnly = true,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(21,16,21,16),
+                BorderThickness = new Thickness(0), FontFamily = Window.FontFamily, FontSize = 14 };
+            TextBlock.SetLineHeight(panel, 24);
+            var dialog = new Window { Title = title, Owner = Window, Width = Math.Min(650, Window.ActualWidth * .9),
+                Height = Math.Min(490, Window.ActualHeight * .9), WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                Icon = Window.Icon, ShowInTaskbar = false, Content = panel };
+            dialog.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) dialog.Close(); };
+            dialog.ShowDialog();
+        }
+
         internal MainWindow()
         {
             var assembly = Assembly.GetExecutingAssembly();
@@ -98,12 +112,13 @@ namespace LightPress
                 Find<Border>("Root").Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + 4) : new Thickness(0);
             };
             Window.Closing += OnClosing;
-            Btn("Help").Click += (s, e) => Notice(
-                "扫描\n选择磁盘或拖入文件夹。大小下限填 0 可查看所有支持的文件。系统目录、链接、云端占位文件、输出和备份目录会跳过。\n\n" +
-                "试压\n勾选文件后试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。节省达到 5% 即列为可压缩。\n\n" +
+            Btn("Help").Click += (s, e) => ShowText("轻压 1.1   ·   使用说明",
+                "扫描\n选择磁盘或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
+                "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
+                "试压\n勾选文件后试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
                 "保存\nJPG 质量越高，文件通常越大。透明区域转为白底，覆盖模式会跳过透明图片。图片元数据可能丢失。视频保持分辨率，音频直接复制。\n\n" +
                 "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
-                "轻压 1.0   ·   " + (encoder.Diagnosis ?? "正在检测编码器"));
+                "本机编码环境\n" + (encoder.Diagnosis ?? "正在检测编码器") + "\n\n" + LicenseText());
             Btn("AddFolder").Click += (s, e) => {
                 try
                 {
@@ -125,13 +140,33 @@ namespace LightPress
             Btn("Scan").Click += async (s, e) => await Scan();
             Btn("Stop").Click += (s, e) => Stop();
             Btn("Trial").Click += async (s, e) => await Process(true);
+            Btn("Rates").Click += async (s, e) => await ReadRates();
+            Btn("Report").Click += (s, e) => ShowText("轻压   ·   扫描明细", ScanReport());
+            Btn("Reset").Click += (s, e) => ResetFilters();
+            foreach (string field in new[] { "PhotoLimit", "VideoLimit" })
+            {
+                var input = Find<TextBox>(field);
+                input.TextChanged += (s, e) => ApplyLimits();
+                input.LostKeyboardFocus += (s, e) => {
+                    int value;
+                    if (!Int32.TryParse(input.Text, System.Globalization.NumberStyles.None,
+                        System.Globalization.CultureInfo.InvariantCulture, out value))
+                        input.Text = (Math.Max(0, input.Name == "PhotoLimit" ? minPhoto : minVideo) / Display.MB).ToString();
+                };
+            }
+            foreach (string option in new[] { "Photos", "Movies" })
+            {
+                Find<CheckBox>(option).Checked += (s, e) => ApplyLimits();
+                Find<CheckBox>(option).Unchecked += (s, e) => ApplyLimits();
+            }
+            ApplyLimits();
             Btn("Compress").Click += async (s, e) => await Process(false);
             Btn("Recommend").Click += (s, e) => SelectRows(false, true);
             allCheck.Click += (s, e) => SelectRows(allCheck.IsChecked == true, false);
             Find<CheckBox>("Overwrite").Click += (s, e) => {
                 bool replace = On("Overwrite");
                 Text("SaveHint").Text = replace ? "原件移至「压缩前备份」，仍占用空间" : "副本保存在原目录下的「轻压输出」";
-                Text("SaveHint").Foreground = replace ? Color("#AB5B09") : Color("#647489");
+                Text("SaveHint").Foreground = replace ? Color("#AB5B09") : Color("#656779");
                 InvalidateTrials(true);
             };
             foreach (var q in new[] { "Q80", "Q90", "Q95" })
@@ -140,7 +175,7 @@ namespace LightPress
             foreach (string tab in tabs)
                 Find<RadioButton>(tab).Checked += (s, e) => {
                     filter = Array.IndexOf(tabs, ((RadioButton)s).Name);
-                    Refresh();
+                    if (!updating) Refresh();
                 };
 
             search.TextChanged += (s, e) => {
@@ -167,6 +202,13 @@ namespace LightPress
                 var button = e.OriginalSource as Button;
                 if (button != null && (string)button.Tag == "Details") Details(button, (Media)button.DataContext);
             }));
+        }
+
+        static string LicenseText()
+        {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("LICENSE"))
+            using (var text = new StreamReader(stream))
+                return text.ReadToEnd();
         }
 
         internal void Initialize()
@@ -220,7 +262,7 @@ namespace LightPress
             if (free == null)
             {
                 var remove = new Button { Style = (Style)Window.FindResource("Flat"), Content = "×", Width = 26,
-                    Padding = new Thickness(0), FontSize = 17, Foreground = Color("#647489"), ToolTip = "移除文件夹" };
+                    Padding = new Thickness(0), FontSize = 17, Foreground = Color("#656779"), ToolTip = "移除文件夹" };
                 remove.Click += (s, e) => { roots.Remove(path); host.Children.Remove(dock); };
                 DockPanel.SetDock(remove, Dock.Right);
                 dock.Children.Add(remove);
@@ -266,7 +308,7 @@ namespace LightPress
             var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom,
                 FontFamily = Window.FontFamily, FontSize = 13 };
             menu.Items.Add(new MenuItem { Header = "查看详情" });
-            ((MenuItem)menu.Items[0]).Click += (s, e) => Notice(row.Name + "\n\n" + row.Detail);
+            ((MenuItem)menu.Items[0]).Click += (s, e) => ShowText(row.Name, row.Details);
             foreach (string path in new[] { row.Output, row.Backup, row.Source })
             {
                 if (path == null || (path == row.Source && row.Backup != null)) continue;
@@ -275,7 +317,7 @@ namespace LightPress
                 item.Click += (s, e) => {
                     try
                     {
-                        if (!File.Exists(path)) { Notice("文件已移动或不存在。"); return; }
+                        if (!File.Exists(MediaPaths.ForIO(path))) { Notice("文件已移动或不存在。"); return; }
                         System.Diagnostics.Process.Start(new ProcessStartInfo(
                             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
                             "/select,\"" + path + "\"") { UseShellExecute = false });

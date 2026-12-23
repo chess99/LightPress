@@ -1,10 +1,7 @@
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Threading;
 
 namespace LightPress
 {
@@ -23,6 +20,33 @@ namespace LightPress
         }
     }
 
+    internal sealed class VideoFacts
+    {
+        public readonly long BitsPerSecond;
+        public readonly bool Total;
+        public readonly string Format;
+
+        public VideoFacts(long rate, bool total, string codec, int width, int height, double seconds, double fps)
+        {
+            BitsPerSecond = rate;
+            Total = total;
+            var time = TimeSpan.FromSeconds(seconds);
+            string duration = (int)time.TotalHours > 0 ? ((int)time.TotalHours) + ":" + time.ToString(@"mm\:ss") :
+                time.ToString(@"mm\:ss");
+            Format = (codec ?? "").ToUpperInvariant() + " · " + width + "×" + height +
+                (fps > 0 ? " · " + fps.ToString("0.##", CultureInfo.InvariantCulture) + " fps" : "") + " · " + duration;
+        }
+
+        public string Rate
+        {
+            get
+            {
+                double mbps = BitsPerSecond / 1000000.0;
+                return (Total ? "≈ " : "") + (mbps < 0.01 ? "<0.01" : mbps.ToString("0.##", CultureInfo.InvariantCulture));
+            }
+        }
+    }
+
     internal enum State { Ready, Working, Recommended, LittleGain, Saved, Skipped, Error }
 
     internal sealed class Media : INotifyPropertyChanged
@@ -38,6 +62,21 @@ namespace LightPress
         public long After { get; private set; }
         public bool Estimated { get; private set; }
         public string Detail { get; private set; }
+        public VideoFacts Facts { get; private set; }
+        public string ProbeError { get; private set; }
+        public long BitsPerSecond { get { return Facts == null ? 0 : Facts.BitsPerSecond; } }
+        public string Rate { get { return Facts != null ? Facts.Rate : (ProbeError == null ? "—" : "读取失败"); } }
+        public string Subtitle { get { return Facts == null ? Folder : Facts.Format; } }
+        public string Details
+        {
+            get
+            {
+                string meta = Facts != null ? "\n" + Facts.Format + "\n" + (Facts.Total ?
+                    "未提供视频轨码率，按文件大小和时长估算总码率（含音频）" : "视频轨平均码率") + "  " + Rate + " Mb/s" :
+                    (ProbeError == null ? "" : "\n码率读取失败  " + ProbeError);
+                return Source + meta + (Detail == Source ? "" : "\n" + Detail);
+            }
+        }
         public string Output { get; private set; }
         public string Backup { get; private set; }
         public bool CanSelect { get { return Status != State.Saved; } }
@@ -49,7 +88,9 @@ namespace LightPress
             {
                 if (After <= 0) return "—";
                 if (After >= Bytes) return "无节省";
-                return Ratio < 0.01 ? "< 1%" : Ratio.ToString("0%", CultureInfo.InvariantCulture);
+                if (Ratio < 0.01) return "< 1%";
+                if (Ratio < 0.05) return (Math.Floor(Ratio * 1000) / 10).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+                return Ratio.ToString("0%", CultureInfo.InvariantCulture);
             }
         }
         public string Label
@@ -59,7 +100,7 @@ namespace LightPress
                 switch (Status)
                 {
                     case State.Working: return Detail;
-                    case State.Recommended: return "可压缩";
+                    case State.Recommended: return Estimated ? "已估算" : "已试压";
                     case State.LittleGain: return "收益低";
                     case State.Saved: return "已完成";
                     case State.Skipped: return "已跳过";
@@ -80,7 +121,7 @@ namespace LightPress
             }
         }
 
-        public Media(FileInfo file, bool video) : this(file.FullName, video, file.Length, file.LastWriteTimeUtc) { }
+        public Media(FileInfo file, bool video) : this(MediaPaths.Plain(file.FullName), video, file.Length, file.LastWriteTimeUtc) { }
 
         internal Media(string path, bool video, long length, DateTime modifiedUtc)
         {
@@ -89,6 +130,19 @@ namespace LightPress
             Bytes = length;
             ModifiedUtc = modifiedUtc;
             Detail = Source;
+        }
+
+        public bool Meets(long photoLimit, long videoLimit)
+        {
+            long limit = Video ? videoLimit : photoLimit;
+            return limit >= 0 && Bytes >= limit;
+        }
+
+        public void SetFacts(VideoFacts facts, string error = null)
+        {
+            Facts = facts;
+            ProbeError = error;
+            Notify("");
         }
 
         public void Update(State state = State.Ready, string detail = null, long length = 0,
@@ -109,99 +163,6 @@ namespace LightPress
         {
             var handler = PropertyChanged;
             if (handler != null) handler(this, new PropertyChangedEventArgs(property));
-        }
-    }
-
-    internal sealed class ScanStats
-    {
-        public long Files;
-        public int Inaccessible;
-        public int Matches;
-        public string Current;
-    }
-
-    internal sealed class Scanner
-    {
-        public const string Copies = "轻压输出";
-        public const string Originals = "压缩前备份";
-        public const FileAttributes Unsafe = FileAttributes.System | FileAttributes.ReparsePoint |
-            FileAttributes.Offline | (FileAttributes)0x40000 | (FileAttributes)0x400000;
-        static readonly HashSet<string> Pictures = Extensions(".jpg .jpeg .jfif .png .bmp .tif .tiff .webp .heic .heif .avif");
-        static readonly HashSet<string> Movies = Extensions(".mp4 .mov .m4v .mkv .webm .avi .wmv .flv .mts .m2ts .ts .mpg .mpeg");
-        static readonly HashSet<string> Exclude = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
-            Copies, Originals, "$Recycle.Bin", "System Volume Information", "Windows", "Windows.old",
-            "Program Files", "Program Files (x86)", "ProgramData", "Recovery", "AppData", "WindowsApps",
-            "MSOCache", "node_modules", ".git", ".svn", ".cache", "$WinREAgent", "$Windows.~BT"
-        };
-
-        static HashSet<string> Extensions(string values)
-        {
-            return new HashSet<string>(values.Split(' '), StringComparer.OrdinalIgnoreCase);
-        }
-
-        public readonly List<Media> Found = new List<Media>();
-        public readonly ScanStats Stats = new ScanStats();
-
-        // A negative limit disables that media type. Drop nested roots before traversal;
-        // reparse points are excluded so we need no per-directory visited set.
-        public void Run(IEnumerable<string> roots, long photoLimit, long videoLimit,
-                        CancellationToken cancel, IProgress<ScanStats> progress = null)
-        {
-            var todo = new Stack<DirectoryInfo>();
-            var inputs = new List<string>();
-            foreach (var root in roots)
-            {
-                string path = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
-                if (inputs.Exists(parent => path.StartsWith(parent, StringComparison.OrdinalIgnoreCase))) continue;
-                inputs.RemoveAll(child => child.StartsWith(path, StringComparison.OrdinalIgnoreCase));
-                inputs.Add(path);
-            }
-            foreach (string path in inputs)
-                todo.Push(new DirectoryInfo(path.Length == Path.GetPathRoot(path).Length ?
-                    path : path.TrimEnd(Path.DirectorySeparatorChar)));
-            var timer = Stopwatch.StartNew();
-            while (todo.Count > 0 && !cancel.IsCancellationRequested)
-            {
-                DirectoryInfo dir = todo.Pop();
-                Stats.Current = dir.FullName;
-                try
-                {
-                    var blocked = dir.Parent == null ? Unsafe & ~FileAttributes.System : Unsafe;
-                    if (!dir.Exists || (dir.Attributes & blocked) != 0) { Stats.Inaccessible++; continue; }
-                    if (Exclude.Contains(dir.Name)) continue;
-                    foreach (var entry in dir.EnumerateFileSystemInfos())
-                    {
-                        if (cancel.IsCancellationRequested) break;
-                        if (progress != null && timer.ElapsedMilliseconds >= 180)
-                        {
-                            progress.Report(new ScanStats { Files = Stats.Files, Matches = Found.Count,
-                                Inaccessible = Stats.Inaccessible, Current = dir.FullName });
-                            timer.Restart();
-                        }
-                        if ((entry.Attributes & Unsafe) != 0) continue;
-                        var child = entry as DirectoryInfo;
-                        if (child != null)
-                        {
-                            if (!Exclude.Contains(child.Name)) todo.Push(child);
-                            continue;
-                        }
-                        Stats.Files++;
-                        var file = (FileInfo)entry;
-                        bool movie = Movies.Contains(file.Extension);
-                        long limit = movie ? videoLimit : photoLimit;
-                        if (limit < 0 || (!movie && !Pictures.Contains(file.Extension))) continue;
-                        if (file.Length > 0 && file.Length >= limit) Found.Add(new Media(file, movie));
-                    }
-                }
-                catch (Exception error)
-                {
-                    if (!(error is IOException || error is UnauthorizedAccessException ||
-                          error is System.Security.SecurityException || error is NotSupportedException)) throw;
-                    Stats.Inaccessible++;
-                }
-            }
-            Stats.Matches = Found.Count;
-            Found.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));
         }
     }
 }

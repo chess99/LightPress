@@ -15,6 +15,7 @@ namespace LightPress
         public string Message, Output, Backup;
         public long Length;
         public bool Estimated;
+        public VideoFacts Facts;
 
         public Result(State status, string message, long length = 0)
         {
@@ -25,6 +26,7 @@ namespace LightPress
 
         public void Apply(Media row)
         {
+            if (Facts != null) row.SetFacts(Facts);
             row.Update(Status, Message, Length, Estimated, Output, Backup);
         }
     }
@@ -48,9 +50,9 @@ namespace LightPress
 
         static bool Exists(string path) { return File.Exists(path) || Directory.Exists(path); }
 
-        static void CheckSource(Media item)
+        internal static void CheckSource(Media item)
         {
-            var current = new FileInfo(item.Source);
+            var current = new FileInfo(MediaPaths.ForIO(item.Source));
             if (!current.Exists || current.Length != item.Bytes || current.LastWriteTimeUtc != item.ModifiedUtc ||
                 (current.Attributes & Scanner.Unsafe) != 0)
                 throw new Skip("原文件缺失或已变化，请重新扫描。");
@@ -106,10 +108,11 @@ namespace LightPress
             if (item.Video && (encoder == null || !encoder.Available))
                 throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 NVIDIA H.265 编码器。");
             string ext = item.Video ? VideoEncoder.Extension(item.Source) : ".jpg";
-            string folder = Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies);
-            string target = Path.Combine(folder, Path.GetFileNameWithoutExtension(item.Source) + ext);
-            string backup = Replace ? Path.Combine(item.Folder, Scanner.Originals, item.Name) : null;
-            bool same = String.Equals(target, item.Source, StringComparison.OrdinalIgnoreCase);
+            string sourcePath = MediaPaths.ForIO(item.Source);
+            string folder = MediaPaths.ForIO(Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies));
+            string target = MediaPaths.ForIO(Path.Combine(folder, Path.GetFileNameWithoutExtension(item.Source) + ext));
+            string backup = Replace ? MediaPaths.ForIO(Path.Combine(item.Folder, Scanner.Originals, item.Name)) : null;
+            bool same = String.Equals(MediaPaths.Plain(target), item.Source, StringComparison.OrdinalIgnoreCase);
             if (!Trial)
             {
                 CheckFolder(folder);
@@ -118,24 +121,25 @@ namespace LightPress
                 {
                     CheckFolder(Path.GetDirectoryName(backup));
                     if (Exists(backup)) throw new Skip("已有同名备份：" + backup);
-                    if ((File.GetAttributes(item.Source) & FileAttributes.ReadOnly) != 0)
+                    if ((File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
                         throw new Skip("原文件为只读，无法覆盖。");
                 }
             }
             // A rejected result should leave no empty output folder among the user's files.
             string staging = Trial ? Path.GetTempPath() : (Directory.Exists(folder) ? folder : item.Folder);
-            string temp = Path.Combine(staging,
-                "lightpress-" + Guid.NewGuid().ToString("N") + ".tmp");
+            string temp = MediaPaths.ForIO(Path.Combine(staging,
+                "lightpress-" + Guid.NewGuid().ToString("N") + ".tmp"));
             try
             {
                 long length;
                 bool sampled = false;
+                VideoFacts facts = null;
                 string note = "";
-                using (var source = new FileStream(item.Source, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     CheckSource(item);
                     if (item.Video)
-                        length = encoder.Convert(item.Source, temp, ext, Trial, Replace, token, report, out sampled);
+                        length = encoder.Convert(sourcePath, item.Bytes, temp, ext, Trial, Replace, token, report, out sampled, out facts);
                     else
                         length = Photo.Convert(source, Trial ? null : temp, Quality, Replace, token, out note);
                     token.ThrowIfCancellationRequested();
@@ -147,18 +151,18 @@ namespace LightPress
                         string text = sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
                         if (!recommended) text += "预计节省不足 5%。";
                         return new Result(recommended ? State.Recommended : State.LittleGain, text + note, length)
-                            { Estimated = sampled };
+                            { Estimated = sampled, Facts = facts };
                     }
-                    if (length >= item.Bytes) return new Result(State.Skipped, "压缩后没有变小，未保存。", length);
+                    if (length >= item.Bytes) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
                     File.SetLastWriteTimeUtc(temp, item.ModifiedUtc);
                 }
                 CheckFolder(folder);
                 if (!Replace) Directory.CreateDirectory(folder);
                 CheckSource(item);
                 token.ThrowIfCancellationRequested();
-                Install(temp, target, item.Source, backup);
-                string message = "已保存至 " + target + (backup == null ? "" : "\n原件备份：" + backup);
-                return new Result(State.Saved, message + note, length) { Output = target, Backup = backup };
+                Install(temp, target, sourcePath, backup);
+                string message = "已保存至 " + MediaPaths.Plain(target) + (backup == null ? "" : "\n原件备份：" + MediaPaths.Plain(backup));
+                return new Result(State.Saved, message + note, length) { Output = target, Backup = backup, Facts = facts };
             }
             finally
             {

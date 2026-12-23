@@ -13,17 +13,58 @@ namespace LightPress
 {
     internal sealed partial class MainWindow
     {
+        long minPhoto, minVideo;
+        ScanStats scanStats;
+
+        void ApplyLimits()
+        {
+            if (Busy || updating) return;
+            try
+            {
+                long photos = Limit("Photos", "PhotoLimit");
+                long videos = Limit("Movies", "VideoLimit");
+                minPhoto = photos;
+                minVideo = videos;
+            }
+            catch (ArgumentException) { return; }
+            Refresh();
+        }
+
+        internal void ResetFilters()
+        {
+            if (Busy) return;
+            updating = true;
+            Find<CheckBox>("Photos").IsChecked = true;
+            Find<CheckBox>("Movies").IsChecked = true;
+            Find<TextBox>("PhotoLimit").Text = "0";
+            Find<TextBox>("VideoLimit").Text = "0";
+            search.Clear();
+            searchTimer.Stop();
+            query = "";
+            Find<RadioButton>("All").IsChecked = true;
+            updating = false;
+            ApplyLimits();
+        }
+
+        internal string ScanReport()
+        {
+            if (scanStats == null) return "";
+            return scanStats.Report(view.Count, rows.Count(x => x.Meets(minPhoto, minVideo)));
+        }
+
         bool Matches(object obj)
         {
             var row = (Media)obj;
+            if (!row.Meets(minPhoto, minVideo)) return false;
             if ((filter == 1 && row.Video) || (filter == 2 && !row.Video) ||
                 (filter == 3 && row.Status != State.Recommended) || (filter == 4 && row.Status != State.Saved))
                 return false;
             return query.Length == 0 || row.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        internal void SetResults(List<Media> results, bool stopped = false)
+        internal void SetResults(List<Media> results, bool stopped = false, ScanStats stats = null)
         {
+            scanStats = stats;
             foreach (var old in rows) old.PropertyChanged -= Changed;
             rows = results;
             foreach (var row in rows) row.PropertyChanged += Changed;
@@ -42,10 +83,11 @@ namespace LightPress
             Show("FilterBar", any);
             Show("Table", any);
             Show("Empty", !any);
+            Show("Report", stats != null);
             if (!any)
             {
                 Text("EmptyTitle").Text = stopped ? "已停止扫描" : "没有找到符合条件的文件";
-                Text("EmptyText").Text = "试试降低最小文件大小，或添加其他文件夹";
+                Text("EmptyText").Text = "查看扫描明细了解跳过原因，或添加其他文件夹";
             }
             Totals();
         }
@@ -85,12 +127,23 @@ namespace LightPress
         {
             if (view == null) return;
             int chosen = 0, visible = 0, available = 0, tested = 0, good = 0, done = 0;
+            int videos = 0, chosenVideos = 0, withRate = 0, sizeMatches = 0;
             long bytes = 0, saved = 0;
             foreach (Media row in rows)
             {
                 if (row.Status == State.Saved) done++;
+                if (row.Meets(minPhoto, minVideo)) sizeMatches++;
                 if (Matches(row))
                 {
+                    if (row.Video)
+                    {
+                        if (row.Facts != null || row.ProbeError != null) withRate++;
+                        if (row.CanSelect)
+                        {
+                            videos++;
+                            if (row.Chosen) chosenVideos++;
+                        }
+                    }
                     if (row.CanSelect) available++;
                     if (row.Chosen) visible++;
                     if (row.Status == State.Recommended) good++;
@@ -106,8 +159,15 @@ namespace LightPress
             }
             Text("ResultCount").Text = view.Count == rows.Count ? rows.Count.ToString("N0") + " 项" :
                 string.Format("{0:N0} / {1:N0} 项", view.Count, rows.Count);
+            Text("ResultCount").ToolTip = "显示 " + view.Count.ToString("N0") + " 项，共 " + rows.Count.ToString("N0") + " 项媒体";
+            Show("Reset", !Busy && view.Count != rows.Count);
+            Show("Rates", videos > 0);
+            Btn("Rates").ToolTip = chosenVideos > 0 ? "读取当前列表勾选的 " + chosenVideos + " 个视频，按码率排序" :
+                "读取当前列表的 " + videos + " 个视频，按码率排序。可先勾选部分视频。";
+            table.Columns[3].Visibility = withRate > 0 || filter == 2 ? Visibility.Visible : Visibility.Collapsed;
             Show("NoMatches", rows.Count > 0 && view.Count == 0);
-            Text("NoMatches").Text = query.Length > 0 ? "没有找到匹配的文件，试试其他关键词" :
+            Text("NoMatches").Text = sizeMatches == 0 ? "当前类型或大小条件下没有结果，点击「显示全部」可清除筛选" :
+                query.Length > 0 ? "没有找到匹配的文件，试试其他关键词" :
                 filter == 3 ? "试压后，预计节省至少 5% 的文件会显示在这里" :
                 filter == 4 ? "压缩完成的文件会显示在这里" : "当前扫描结果中没有这类文件";
             allCheck.IsEnabled = available != 0;
@@ -117,6 +177,7 @@ namespace LightPress
             Text("Summary").Text = tested > 0 ? "预计减小 " + Display.Size(saved) +
                 (tested == chosen ? "" : "  ·  已试压 " + tested + " 项") :
                 (done > 0 && chosen == 0 ? "点击行尾的 ··· 查看文件位置" : "勾选后可试压，或直接压缩");
+            Show("Recommend", good > 0);
             SetEnabled("Recommend", good > 0 && !Busy);
             SetEnabled("Trial", chosen > 0 && !Busy);
             SetEnabled("Compress", chosen > 0 && !Busy);
@@ -135,6 +196,9 @@ namespace LightPress
             SetEnabled("Settings", false);
             SetEnabled("FilterBar", false);
             SetEnabled("SearchPanel", false);
+            SetEnabled("Rates", false);
+            Show("Report", false);
+            Show("Reset", false);
             SetEnabled("Table", false);
             SetEnabled("Trial", false);
             SetEnabled("Compress", false);
@@ -157,6 +221,8 @@ namespace LightPress
             SetEnabled("Settings", true);
             SetEnabled("FilterBar", true);
             SetEnabled("SearchPanel", true);
+            SetEnabled("Rates", true);
+            Show("Report", scanStats != null);
             SetEnabled("Table", true);
             Show("Progress", false);
             Show("Stop", false);
@@ -198,16 +264,16 @@ namespace LightPress
             if (Busy) return;
             var selected = roots.Where(entry => entry.Value.IsChecked == true).Select(entry => entry.Key).ToList();
             if (selected.Count == 0) { Notice("请勾选磁盘或添加文件夹。"); return; }
-            long photos, videos;
-            try { photos = Limit("Photos", "PhotoLimit"); videos = Limit("Movies", "VideoLimit"); }
+            try { minPhoto = Limit("Photos", "PhotoLimit"); minVideo = Limit("Movies", "VideoLimit"); }
             catch (ArgumentException ex) { Notice(ex.Message); return; }
-            if (photos < 0 && videos < 0) { Notice("请至少选择一种文件类型。"); return; }
+            if (minPhoto < 0 && minVideo < 0) { Notice("请至少选择一种文件类型。"); return; }
 
             var token = Begin("正在读取目录…", true);
             Show("Table", false);
             Show("NoMatches", false);
             Show("FilterBar", false);
             Show("SearchPanel", false);
+            Show("Rates", false);
             Show("LocalTag", true);
             Show("Empty", true);
             Text("EmptyTitle").Text = "正在扫描…";
@@ -225,17 +291,73 @@ namespace LightPress
             string message = "";
             try
             {
-                await Task.Run(() => scanner.Run(selected, photos, videos, token, report));
+                await Task.Run(() => scanner.Run(selected, token, report));
                 message = (token.IsCancellationRequested ? "扫描已停止" : "扫描完成") +
-                    "  ·  检查 " + scanner.Stats.Files.ToString("N0") + " 个文件  ·  找到 " +
+                    "  ·  检查 " + scanner.Stats.Files.ToString("N0") + " 个文件  ·  媒体 " +
                     scanner.Stats.Matches.ToString("N0") + " 项，共 " + Display.Size(scanner.Found.Sum(x => x.Bytes));
                 if (scanner.Stats.Inaccessible > 0) message += "  ·  " + scanner.Stats.Inaccessible + " 个目录不可用";
             }
-            catch (Exception ex) { message = "扫描中断：" + ex.Message; }
+            catch (Exception ex)
+            {
+                scanner.Stats.Stopped = true;
+                scanner.Stats.Matches = scanner.Found.Count;
+                message = "扫描中断：" + ex.Message;
+            }
             finally
             {
-                SetResults(scanner.Found, token.IsCancellationRequested);
+                SetResults(scanner.Found, scanner.Stats.Stopped, scanner.Stats);
                 Finish(message);
+            }
+        }
+
+        internal async Task ReadRates()
+        {
+            if (Busy || view == null) return;
+            if (!encoder.CanProbe) { Notice("读取码率需要 ffprobe.exe。请将工具目录加入 PATH 或设置 LIGHTPRESS_FFMPEG_DIR 后重启。"); return; }
+            var videos = view.Cast<Media>().Where(x => x.Video && x.CanSelect).ToList();
+            if (videos.Any(x => x.Chosen)) videos.RemoveAll(x => !x.Chosen);
+            if (videos.Count == 0) return;
+            var token = Begin("正在读取视频信息…", false);
+            int finished = 0, failed = 0;
+            string message = "";
+            try
+            {
+                table.Columns[3].Visibility = Visibility.Visible;
+                var options = new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token };
+                await Task.Run(() => Parallel.ForEach(videos, options, item => {
+                    VideoFacts facts = item.Facts;
+                    string error = null;
+                    if (facts == null)
+                    {
+                        try { facts = encoder.ReadFacts(item, token); }
+                        catch (OperationCanceledException) { throw; }
+                        catch (Exception ex) { error = ex.Message; }
+                    }
+                    Window.Dispatcher.Invoke(() => {
+                        item.SetFacts(facts, error);
+                        if (facts == null) failed++;
+                        finished++;
+                        Find<ProgressBar>("Progress").Value = (double)finished / videos.Count;
+                        Activity("读取码率  " + finished + " / " + videos.Count + "  ·  " + item.Name);
+                    });
+                }));
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { message = "读取中断：" + ex.GetBaseException().Message; }
+            finally
+            {
+                if (message.Length == 0)
+                    message = (token.IsCancellationRequested ? "已停止  ·  " : "") + "已读取 " + (finished - failed) +
+                        " 个视频" + (failed > 0 ? "，失败 " + failed + " 个" : "") + "  ·  ≈ 表示估算总码率，含音频";
+                using (view.DeferRefresh())
+                {
+                    view.SortDescriptions.Clear();
+                    view.SortDescriptions.Add(new SortDescription("BitsPerSecond", ListSortDirection.Descending));
+                }
+                foreach (DataGridColumn col in table.Columns) col.SortDirection = null;
+                table.Columns[3].SortDirection = ListSortDirection.Descending;
+                Finish(message);
+                if (!closeAfterStop && view.Count != 0) table.ScrollIntoView(view.GetItemAt(0));
             }
         }
 
@@ -299,7 +421,7 @@ namespace LightPress
                     catch (OperationCanceledException) { row.Update(); break; }
                 }
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
-                    "  ·  " + (trial ? "可压缩 " + complete + " 项，收益低 " + low + " 项" :
+                    "  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
                     "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
                 if (!trial && complete > 0) message += replace ? "  ·  原件已备份" : "  ·  已保留原件";

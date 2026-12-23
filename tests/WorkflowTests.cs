@@ -70,7 +70,7 @@ namespace LightPress
         {
             string root = Path.Combine(work, "scanner");
             string child = Path.Combine(root, "folder");
-            foreach (var dir in new[] { child, Path.Combine(root, "AppData"), Path.Combine(child, Scanner.Copies),
+            foreach (var dir in new[] { child, Path.Combine(root, "node_modules"), Path.Combine(child, Scanner.Copies),
                                          Path.Combine(child, Scanner.Originals), Path.Combine(root,".git") })
             {
                 Directory.CreateDirectory(dir);
@@ -81,14 +81,16 @@ namespace LightPress
             File.WriteAllBytes(Path.Combine(root, "music.mp3"), new byte[10000]);
             File.WriteAllBytes(Path.Combine(root, "empty.jpg"), new byte[0]);
             var scanner = new Scanner();
-            scanner.Run(new[] { child, root, Path.Combine(work, "missing") }, 1000, 2500, None);
-            Expect(scanner.Found.Count == 2 && scanner.Found[0].Video && scanner.Found[1].Bytes == 1234 &&
+            scanner.Run(new[] { child, root, Path.Combine(work, "missing") }, None);
+            Expect(scanner.Found.Count(x => x.Meets(1000, 2500)) == 2 && scanner.Found[0].Video && scanner.Found[1].Bytes == 1234 &&
                 scanner.Stats.Inaccessible == 1, "recursive scan, overlapping roots, limits, exclusions, missing path");
+            Expect(scanner.Found.Count(x => x.Meets(0, -1)) == 2, "disable movies and ignore empty files");
+            var stats = scanner.Stats;
+            Expect(stats.Excluded == 4 && stats.Unsupported == 1 && stats.Empty == 1 && stats.Matches == 3 &&
+                stats.Files == 5 && stats.Issues.Count == 1 && stats.Report(2, 2).Contains(".mp3"),
+                "report reconciles excluded directories and all files");
             scanner = new Scanner();
-            scanner.Run(new[] { root }, 0, -1, None);
-            Expect(scanner.Found.Count == 2 && scanner.Found.All(x => !x.Video), "disable movies and ignore empty files");
-            scanner = new Scanner();
-            scanner.Run(new[] { root }, 0, 0, new CancellationToken(true));
+            scanner.Run(new[] { root }, new CancellationToken(true));
             Expect(scanner.Found.Count == 0, "stop scan");
         }
 
@@ -161,8 +163,7 @@ namespace LightPress
 
         static void RunFFmpeg(string args)
         {
-            string tool = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools", "ffmpeg.exe");
-            var start = new ProcessStartInfo(File.Exists(tool) ? tool : "ffmpeg.exe", "-v error -nostdin -n " + args)
+            var start = new ProcessStartInfo(new VideoEncoder().FFmpegPath, "-v error -nostdin -n " + args)
                 { UseShellExecute = false, CreateNoWindow = true };
             using (var p = Process.Start(start))
             {
@@ -180,6 +181,10 @@ namespace LightPress
 
         static void TestVideos()
         {
+            var missing = new VideoEncoder(Path.Combine(work, "not-installed"), Environment.GetEnvironmentVariable("PATH"));
+            Expect(!missing.Detect() && !missing.CanProbe && missing.Diagnosis.Contains("PATH"),
+                "missing external tools, actionable diagnosis");
+            Expect(new VideoEncoder(null, ".;tools;..").FFmpegPath == null, "no implicit local executable lookup");
             var video = new VideoEncoder();
             if (!video.Detect())
             {
@@ -194,10 +199,30 @@ namespace LightPress
             var trial = new Processor(95, false, true, video);
             var save = new Processor(95, false, false, video);
             var overwrite = new Processor(95, true, false, video);
+            var configured = new VideoEncoder(Path.GetDirectoryName(video.FFmpegPath), null);
+            Expect(configured.FFmpegPath == video.FFmpegPath, "explicit external FFmpeg directory");
+            var rate = video.ReadFacts(Item(file, true), None);
+            Expect(rate.BitsPerSecond > 0 && !rate.Total && rate.Format.Contains("640×360") && rate.Format.Contains("24 fps"),
+                "video track bitrate, dimensions and frame rate from FFprobe");
+            var ui = new MainWindow();
+            string broken = Path.Combine(work, "corrupt.mp4");
+            File.WriteAllText(broken, "invalid input");
+            var one = Item(file, true);
+            var bad = Item(broken, true);
+            ui.ResetFilters();
+            ui.SetResults(new List<Media> { bad, one });
+            one.Chosen = true;
+            Wait(ui.ReadRates());
+            Expect(one.BitsPerSecond == rate.BitsPerSecond && bad.ProbeError == null && one.Status == State.Ready,
+                "inspect only selected video; high bitrate alone is no recommendation");
+            one.Chosen = false;
+            Wait(ui.ReadRates());
+            Expect(bad.ProbeError != null && ui.Find<DataGrid>("Table").Items[0] == one && one.Facts != null,
+                "sort by numeric bitrate, isolate corrupt sources");
             string portrait = Path.Combine(work, "竖拍.mov");
             RunFFmpeg("-display_rotation:v:0 90 -i \"" + file + "\" -c copy \"" + portrait + "\"");
             var phone = save.Process(Item(portrait, true), None);
-            Expect(phone.Status == State.Saved, "phone display matrix to upright 360x640 HEVC: " + phone.Message);
+            Expect(phone.Status == State.Saved && phone.Facts.Format.Contains("360×640"), "phone display matrix to upright 360x640 HEVC: " + phone.Message);
             var result = trial.Process(Item(file, true), None);
             Expect(result.Status == State.Recommended && !result.Estimated, "NVENC trial + audio + decode: " + result.Message);
             result = save.Process(Item(file, true), None);
@@ -212,6 +237,8 @@ namespace LightPress
             var row = Item(large, true);
             result = trial.Process(row, None);
             Expect(result.Estimated && result.Status == State.Recommended && result.Length > 0, "3-part video trial: " + result.Message);
+            Expect(result.Facts.Total && result.Facts.Rate.Contains("≈") && result.Facts.BitsPerSecond > 0,
+                "explicitly label fallback total bitrate when stream rate is unavailable");
             bool stopped = false;
             using (var cancel = new CancellationTokenSource())
             {
@@ -234,7 +261,6 @@ namespace LightPress
 
         static void TestWorkflow()
         {
-            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             string folder = Path.Combine(work, "workflow");
             MakeImage(folder, "用户样本.png");
             MakeImage(folder, "照片.jpg");
@@ -260,22 +286,24 @@ namespace LightPress
 
         static partial void RunCore()
         {
+            SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             work = Path.GetFullPath(Path.Combine("build", "case-" + Guid.NewGuid().ToString("N")));
             Directory.CreateDirectory(work);
             try
             {
                 TestScanner();
+                TestLargeLibrary();
                 TestPhotos();
                 TestVideos();
                 TestWorkflow();
-                Expect(Directory.GetFiles(work, "*.tmp", SearchOption.AllDirectories).Length == 0, "no leftover temporary files");
+                Expect(Directory.GetFiles(MediaPaths.Extended(work), "*.tmp", SearchOption.AllDirectories).Length == 0, "no leftover temporary files");
                 Console.WriteLine("Passed " + passed + " checks");
             }
             finally
             {
                 string owned = Path.GetFullPath("build") + Path.DirectorySeparatorChar + "case-";
                 if (work.StartsWith(owned, StringComparison.OrdinalIgnoreCase) && work.Length == owned.Length + 32)
-                    Directory.Delete(work, true);
+                    Directory.Delete(@"\\?\" + work, true);
             }
         }
     }

@@ -3,3 +3,6 @@
 /artifacts/
 *.user
 .vs/
+*.exe
+*.dll
+*.zip

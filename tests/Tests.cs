@@ -17,6 +17,8 @@ namespace LightPress
         {
             try
             {
+                AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
+                AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
                 Directory.SetCurrentDirectory(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..")));
                 new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 var win = new MainWindow();
@@ -32,18 +34,23 @@ namespace LightPress
                     string folder = i < 2 ? @"D:\旅行\夏日影像" : @"D:\旅行\精选照片";
                     long size = (new long[] { 1352, 693, 45, 32, 29, 25, 19, 17 })[i] * Display.MB;
                     var row = new Media(Path.Combine(folder, names[i]), i < 2, size, DateTime.UtcNow);
+                    if (i == 0) row.SetFacts(new VideoFacts(46812000, false, "H264", 3840, 2160, 241, 30));
+                    if (i == 1) row.SetFacts(new VideoFacts(25170000, true, "H264", 1920, 1080, 231, 60));
                     row.Chosen = i < 3;
                     if (i == 3) row.Update(State.LittleGain, "收益低", size * 98 / 100);
                     else if (i < 3) row.Update(State.Recommended, "可压缩", size * (58 - i * 7) / 100, i < 2);
                     list.Add(row);
                 }
-                win.SetResults(list);
+                win.SetResults(list, false, new ScanStats { Files = 13, Matches = 8, Unsupported = 5 });
+                win.Find<Border>("Activity").Visibility = Visibility.Visible;
+                win.Find<ProgressBar>("Progress").Visibility = Visibility.Collapsed;
+                win.Find<Button>("Stop").Visibility = Visibility.Collapsed;
+                win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  预计可省 ≥5% 的有 3 项，收益低 1 项";
                 Shot(win, "results");
                 Shot(win, "compact", 974, 630);
                 Console.WriteLine("PASS WPF layouts");
                 RunCore();
-                string exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "LightPress.exe");
-                if (File.Exists(exe)) CheckPackagedWindow(exe);
+                CheckWindow(Path.GetFullPath("dist/LightPress.exe"));
                 return 0;
             }
             catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); return 1; }
@@ -51,7 +58,7 @@ namespace LightPress
 
         static partial void RunCore();
 
-        static void CheckPackagedWindow(string exe)
+        static void CheckWindow(string exe)
         {
             var type = System.Reflection.Assembly.LoadFrom(exe).GetType("LightPress.MainWindow", true);
             var window = Activator.CreateInstance(type, true);
@@ -61,10 +68,10 @@ namespace LightPress
             if (new System.Windows.Interop.WindowInteropHelper(native).EnsureHandle() == IntPtr.Zero)
                 throw new Exception("Window handle unavailable");
             native.Close();
-            Console.WriteLine("PASS packaged executable and native WPF initialization");
+            Console.WriteLine("PASS standalone executable and native WPF initialization");
         }
 
-        static void Shot(MainWindow win, string name, int w = 1152, int h = 764)
+        static void Shot(MainWindow win, string name, int w = 1200, int h = 764)
         {
             var element = win.Find<Border>("Root");
             var size = new Size(w, h);

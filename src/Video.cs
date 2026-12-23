@@ -13,42 +13,54 @@ namespace LightPress
     internal sealed class VideoEncoder
     {
         const string Encode = " -c:v hevc_nvenc -preset p4 -tune hq -rc vbr -cq 21 -b:v 0";
-        const string Input = " -protocol_whitelist file,pipe -format_whitelist mov,matroska,webm,avi,asf,flv,mpegts,mpeg";
+        const string Input = " -protocol_whitelist file,pipe -format_whitelist mov,matroska,webm,avi,asf,flv,mpegts,mpeg,mpegvideo";
         const string Cli = "-nostdin -hide_banner -v error -xerror";
         static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
         readonly string ffmpeg, ffprobe;
+        internal string FFmpegPath { get { return ffmpeg; } }
+        internal string FFprobePath { get { return ffprobe; } }
+        public bool CanProbe { get { return ffprobe != null; } }
         public bool Available { get; private set; }
         public string Diagnosis { get; private set; }
 
-        public VideoEncoder()
+        public VideoEncoder() : this(Environment.GetEnvironmentVariable("LIGHTPRESS_FFMPEG_DIR"),
+                                     Environment.GetEnvironmentVariable("PATH")) { }
+
+        internal VideoEncoder(string directory, string searchPath)
         {
-            foreach (string dir in new[] { Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools"),
-                AppDomain.CurrentDomain.BaseDirectory }.Concat((Environment.GetEnvironmentVariable("PATH") ?? "").Split(';')))
+            // Never implicitly execute a program from the current directory or a media folder.
+            var dirs = String.IsNullOrWhiteSpace(directory) ? (searchPath ?? "").Split(';') : new[] { directory };
+            foreach (string dir in dirs)
             {
-                string path = dir.Trim().Trim('"');
+                string path = Environment.ExpandEnvironmentVariables(dir.Trim().Trim('"'));
                 if (path.Length < 3 || path[1] != ':' || path[2] != '\\' || path.IndexOfAny(Path.GetInvalidPathChars()) >= 0) continue;
                 string a = Path.Combine(path, "ffmpeg.exe"), b = Path.Combine(path, "ffprobe.exe");
-                if (File.Exists(a) && File.Exists(b)) { ffmpeg = a; ffprobe = b; break; }
+                if (ffprobe == null && File.Exists(b)) ffprobe = b;
+                if (ffmpeg == null && File.Exists(a)) ffmpeg = a;
+                if (ffmpeg != null && ffprobe != null) break;
             }
         }
 
         public bool Detect()
         {
             Available = false;
-            if (ffmpeg == null)
+            if (ffmpeg == null || ffprobe == null)
             {
-                Diagnosis = "未找到 FFmpeg 和 FFprobe。请解压完整便携包，或将两者加入 PATH。";
+                string missing = ffprobe == null && ffmpeg == null ? "ffmpeg.exe 和 ffprobe.exe" :
+                    (ffprobe == null ? "ffprobe.exe" : "ffmpeg.exe");
+                Diagnosis = "未找到 " + missing + "。请将工具目录加入 PATH 或设置 LIGHTPRESS_FFMPEG_DIR 后重启。";
                 return false;
             }
             try
             {
                 using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(18)))
                 {
+                    Execute(ffprobe, "-v error -version", timeout.Token);
                     Execute(ffmpeg, Cli + " -f lavfi -i color=size=256x256:rate=1 -frames:v 1" +
                             Encode + " -f null -", timeout.Token);
                 }
                 Available = true;
-                Diagnosis = "H.265 硬件编码测试通过 · NVENC / CQ 21 / P4";
+                Diagnosis = "H.265 硬件编码测试通过 · NVENC / CQ 21 / P4\n" + ffmpeg + "\n" + ffprobe;
             }
             catch (Exception e)
             {
@@ -122,6 +134,8 @@ namespace LightPress
             public int width { get; set; }
             public int height { get; set; }
             public string nb_frames { get; set; }
+            public string bit_rate { get; set; }
+            public string avg_frame_rate { get; set; }
             public List<SideData> side_data_list { get; set; }
             public int Rotation
             {
@@ -147,9 +161,23 @@ namespace LightPress
 
         Info Probe(string path, CancellationToken token)
         {
-            string json = Execute(ffprobe, "-v error" + Input +
-                " -of json -show_entries format=duration:stream=codec_type,codec_name,pix_fmt,width,height,nb_frames,color_transfer:stream_side_data=rotation -i " +
-                Quote(path), token);
+            if (ffprobe == null) throw new Skip("未找到 ffprobe.exe，无法读取视频信息。");
+            string json;
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                try
+                {
+                    json = Execute(ffprobe, "-v error" + Input +
+                        " -of json -show_entries format=duration:stream=codec_type,codec_name,pix_fmt,width,height,nb_frames,color_transfer,bit_rate,avg_frame_rate:stream_side_data=rotation -i " +
+                        Quote(path), timeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    token.ThrowIfCancellationRequested();
+                    throw new TimeoutException("读取视频信息超时。");
+                }
+            }
             Info info = new JavaScriptSerializer().Deserialize<Info>(json);
             string duration;
             if (info == null || info.streams == null || info.format == null ||
@@ -160,6 +188,28 @@ namespace LightPress
             if (info.streams.Count(s => s.codec_type == "video") != 1)
                 throw new Skip("没有视频轨或包含多路画面、封面，已跳过。");
             return info;
+        }
+
+        internal VideoFacts ReadFacts(Media row, CancellationToken token)
+        {
+            Processor.CheckSource(row);
+            var info = Probe(MediaPaths.ForIO(row.Source), token);
+            return Facts(info, row.Bytes);
+        }
+
+        static VideoFacts Facts(Info info, long bytes)
+        {
+            var track = info.Video;
+            bool swap = track.Rotation % 180 != 0;
+            long rate;
+            bool total = !Int64.TryParse(track.bit_rate, NumberStyles.Integer, Invariant, out rate) || rate <= 0;
+            if (total) rate = (long)Math.Round(bytes * 8.0 / info.Duration);
+            string[] fps = (track.avg_frame_rate ?? "").Split('/');
+            double num, den;
+            double frames = fps.Length == 2 && double.TryParse(fps[0], NumberStyles.Integer, Invariant, out num) &&
+                double.TryParse(fps[1], NumberStyles.Integer, Invariant, out den) && den > 0 ? num / den : 0;
+            return new VideoFacts(rate, total, track.codec_name, swap ? track.height : track.width,
+                swap ? track.width : track.height, info.Duration, frames);
         }
 
         static Action<string> Progress(double duration, double start, double span, string stage,
@@ -173,10 +223,11 @@ namespace LightPress
             };
         }
 
-        public long Convert(string path, string temp, string ext, bool trial, bool replace, CancellationToken token,
-                            Action<double, string> report, out bool sampled)
+        public long Convert(string path, long originalBytes, string temp, string ext, bool trial, bool replace, CancellationToken token,
+                            Action<double, string> report, out bool sampled, out VideoFacts facts)
         {
             Info original = Probe(path, token);
+            facts = Facts(original, originalBytes);
             Track video = original.Video;
             if (replace && original.streams.Any(s => s.codec_type != "video" &&
                 s.codec_type != "audio" && s.codec_type != "subtitle"))
@@ -213,6 +264,9 @@ namespace LightPress
             }
             Execute(ffmpeg, prefix + " -i " + Quote(path) + " -map_chapters 0" + dest, token,
                 Progress(original.Duration, 0, 0.84, trial ? "试压" : "编码", report));
+            // A larger file is always discarded by Processor, so don't decode it again.
+            long outputBytes = new FileInfo(temp).Length;
+            if (!trial && outputBytes >= originalBytes) return outputBytes;
             var result = Probe(temp, token);
             var encoded = result.Video;
             if (encoded.codec_name != "hevc" || encoded.Rotation != 0 ||
@@ -224,7 +278,7 @@ namespace LightPress
                 throw new InvalidDataException("输出校验失败，画面、时长或轨道与原文件不匹配。");
             Execute(ffmpeg, Cli + " -progress pipe:1" + Input + " -i " + Quote(temp) +
                 " -map 0:v:0 -map 0:a? -f null -", token, Progress(result.Duration, 0.84, 0.16, "校验", report));
-            return new FileInfo(temp).Length;
+            return outputBytes;
         }
     }
 }
