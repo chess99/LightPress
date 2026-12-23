@@ -41,7 +41,14 @@ namespace LightPress
         internal int LongEdge;
         internal ImagePolicy Policy { get; set; }
 
+        readonly TrialCache trialCache;
+        readonly PathReservation reservations;
+
         public Processor(int quality, bool replace, bool trial, VideoEncoder tools)
+            : this(quality, replace, trial, tools, null, null) { }
+
+        internal Processor(int quality, bool replace, bool trial, VideoEncoder tools,
+            TrialCache cache, PathReservation pathReservations)
         {
             if (quality < 1 || quality > 100)
                 throw new ArgumentOutOfRangeException("quality");
@@ -49,6 +56,8 @@ namespace LightPress
             Replace = replace;
             Trial = trial;
             encoder = tools;
+            trialCache = cache;
+            reservations = pathReservations;
         }
 
         static bool Exists(string path) { return File.Exists(path) || Directory.Exists(path); }
@@ -89,6 +98,137 @@ namespace LightPress
             }
         }
 
+        // Staged video execution helpers allowing Jobs.Process to overlap
+        // Stage 2 (NVENC encode) with Stage 3 (CPU -xerror verify + atomic install)
+        // without duplicating safety checks or temp/reservation handling.
+        internal sealed class VideoStage
+        {
+            internal Media Item;
+            internal string SourcePath, Folder, Target, Backup, Temp;
+            internal bool Reserved;
+            internal VideoEncoder.VideoPlan Plan;
+            internal long Length;
+            internal FileStream SourceLock;
+        }
+
+        internal VideoStage PrepareVideoStage(Media item, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            CheckSource(item);
+            if (encoder == null || !encoder.Available)
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 所选编码器。");
+
+            string ext = VideoEncoder.Extension(item.Source);
+            string sourcePath = MediaPaths.ForIO(item.Source);
+            string folder = MediaPaths.ForIO(Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies));
+            string target = MediaPaths.ForIO(Path.Combine(folder, Path.GetFileNameWithoutExtension(item.Source) + ext));
+            string backup = Replace ? MediaPaths.ForIO(Path.Combine(item.Folder, Scanner.Originals, item.Name)) : null;
+            bool same = String.Equals(MediaPaths.Plain(target), item.Source, StringComparison.OrdinalIgnoreCase);
+
+            bool reserved = false;
+            if (!Trial && reservations != null)
+            {
+                string conflict;
+                if (!reservations.TryReserve(target, backup, out conflict))
+                    throw new Skip("已有同名文件：" + conflict);
+                reserved = true;
+            }
+
+            VideoStage stage = new VideoStage {
+                Item = item,
+                SourcePath = sourcePath,
+                Folder = folder,
+                Target = target,
+                Backup = backup,
+                Reserved = reserved
+            };
+            try
+            {
+                if (!Trial)
+                {
+                    CheckFolder(folder);
+                    if (!same && Exists(target)) throw new Skip("已有同名文件：" + target);
+                    if (Replace)
+                    {
+                        CheckFolder(Path.GetDirectoryName(backup));
+                        if (Exists(backup)) throw new Skip("已有同名备份：" + backup);
+                        if ((File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
+                            throw new Skip("原文件为只读，无法覆盖。");
+                    }
+                }
+                string staging = Trial ? Path.GetTempPath() : (Directory.Exists(folder) ? folder : item.Folder);
+                stage.Temp = MediaPaths.ForIO(Path.Combine(staging,
+                    "lightpress-" + Guid.NewGuid().ToString("N") + ".tmp"));
+                stage.SourceLock = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+                CheckSource(item);
+                stage.Plan = encoder.PrepareConvert(sourcePath, item.Bytes, ext, Trial, Replace, token);
+                return stage;
+            }
+            catch
+            {
+                CleanupVideoStage(stage);
+                throw;
+            }
+        }
+
+        internal long EncodeVideoStage(VideoStage stage, CancellationToken token, Action<double, string> report)
+        {
+            stage.Length = encoder.EncodePrepared(stage.Plan, stage.Temp, Trial, token, report);
+            return stage.Length;
+        }
+
+        internal Result FinalizeVideoStage(VideoStage stage, CancellationToken token, Action<double, string> report)
+        {
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                CheckSource(stage.Item);
+                encoder.VerifyEncoded(stage.Plan, stage.Temp, stage.Length, Trial, token, report);
+                token.ThrowIfCancellationRequested();
+                CheckSource(stage.Item);
+                if (stage.Length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
+                if (Trial)
+                {
+                    bool recommended = (double)stage.Length / stage.Item.Bytes <= 0.95;
+                    string text = stage.Plan.Sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
+                    if (!recommended) text += "预计节省不足 5%。";
+                    return new Result(recommended ? State.Recommended : State.LittleGain, text, stage.Length)
+                        { Estimated = stage.Plan.Sampled, Facts = stage.Plan.Facts };
+                }
+                if (stage.Length >= stage.Item.Bytes && (Replace || (encoder.HeightLimit == 0 && encoder.FrameLimit == 0)))
+                    return new Result(State.Skipped, "压缩后没有变小，未保存。", stage.Length) { Facts = stage.Plan.Facts };
+                File.SetLastWriteTimeUtc(stage.Temp, stage.Item.ModifiedUtc);
+                if (stage.SourceLock != null) { stage.SourceLock.Dispose(); stage.SourceLock = null; }
+                CheckFolder(stage.Folder);
+                if (!Replace) Directory.CreateDirectory(stage.Folder);
+                CheckSource(stage.Item);
+                token.ThrowIfCancellationRequested();
+                Install(stage.Temp, stage.Target, stage.SourcePath, stage.Backup);
+                string message = "已保存至 " + MediaPaths.Plain(stage.Target) +
+                    (stage.Backup == null ? "" : "\n原件备份：" + MediaPaths.Plain(stage.Backup));
+                return new Result(State.Saved, message, stage.Length)
+                    { Output = stage.Target, Backup = stage.Backup, Facts = stage.Plan.Facts };
+            }
+            finally
+            {
+                CleanupVideoStage(stage);
+            }
+        }
+
+        internal void CleanupVideoStage(VideoStage stage)
+        {
+            if (stage == null) return;
+            try { if (stage.SourceLock != null) { stage.SourceLock.Dispose(); stage.SourceLock = null; } }
+            catch { }
+            try { if (stage.Temp != null && File.Exists(stage.Temp)) File.Delete(stage.Temp); }
+            catch { }
+            if (stage.Reserved && reservations != null)
+            {
+                reservations.Release(stage.Target, stage.Backup);
+                stage.Reserved = false;
+            }
+        }
+
         public Result Process(Media item, CancellationToken token, Action<double, string> report = null)
         {
             try
@@ -109,84 +249,130 @@ namespace LightPress
             token.ThrowIfCancellationRequested();
             CheckSource(item);
             if (item.Video && (encoder == null || !encoder.Available))
-                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和所选编码器。");
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 所选编码器。");
             string ext = item.Video ? VideoEncoder.Extension(item.Source) : PictureOutput.Extension(item, Format, token);
             string sourcePath = MediaPaths.ForIO(item.Source);
             string folder = MediaPaths.ForIO(Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies));
             string target = MediaPaths.ForIO(Path.Combine(folder, Path.GetFileNameWithoutExtension(item.Source) + ext));
             string backup = Replace ? MediaPaths.ForIO(Path.Combine(item.Folder, Scanner.Originals, item.Name)) : null;
             bool same = String.Equals(MediaPaths.Plain(target), item.Source, StringComparison.OrdinalIgnoreCase);
+            bool reserved = false;
             if (!Trial)
             {
-                CheckFolder(folder);
-                if (!same && Exists(target)) throw new Skip("已有同名文件：" + target);
-                if (Replace)
+                if (reservations != null)
                 {
-                    CheckFolder(Path.GetDirectoryName(backup));
-                    if (Exists(backup)) throw new Skip("已有同名备份：" + backup);
-                    if ((File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
-                        throw new Skip("原文件为只读，无法覆盖。");
+                    string conflict;
+                    if (!reservations.TryReserve(target, backup, out conflict))
+                        throw new Skip("已有同名文件：" + conflict);
+                    reserved = true;
                 }
             }
-            // A rejected result should leave no empty output folder among the user's files.
-            string staging = Trial ? Path.GetTempPath() : (Directory.Exists(folder) ? folder : item.Folder);
-            string temp = MediaPaths.ForIO(Path.Combine(staging,
-                "lightpress-" + Guid.NewGuid().ToString("N") + ".tmp"));
             try
             {
-                long length;
-                bool sampled = false;
-                VideoFacts facts = null;
-                string note = "";
-                using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                if (!Trial)
                 {
-                    CheckSource(item);
-                    if (item.Video)
-                        length = encoder.Convert(sourcePath, item.Bytes, temp, ext, Trial, Replace, token, report, out sampled, out facts);
-                    else if (Policy != null && ImagePolicy.Tool != null)
-                        length = Policy.Convert(item, source, Trial ? null : temp, ext, LongEdge, Quality, token, out note);
-                    else
-                        length = Photo.Convert(source, Trial ? null : temp, Quality, Replace, token, out note, ext, LongEdge, encoder);
-                    token.ThrowIfCancellationRequested();
-                    CheckSource(item);
-                    if (length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
-                    if (Trial)
+                    CheckFolder(folder);
+                    if (!same && Exists(target)) throw new Skip("已有同名文件：" + target);
+                    if (Replace)
                     {
-                        bool recommended = (double)length / item.Bytes <= 0.95;
-                        string text = sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
-                        if (!recommended) text += "预计节省不足 5%。";
-                        return new Result(recommended ? State.Recommended : State.LittleGain, text + note, length)
-                            { Estimated = sampled, Facts = facts };
-                    }
-                    bool conversion = item.Video ? encoder.HeightLimit > 0 || encoder.FrameLimit > 0 :
-                        LongEdge > 0 || (Policy != null && !Policy.Same(ImagePolicy.Defaults())) ||
-                        (Format != "JPG" && Format != "Original" &&
-                            !String.Equals(ext, Path.GetExtension(item.Source), StringComparison.OrdinalIgnoreCase));
-                    if (length >= item.Bytes && (Replace || !conversion)) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
-                    if (item.Video || Policy == null || Policy.Dates)
-                    {
-                        if (!item.Video && Policy != null)
-                            File.SetCreationTimeUtc(temp, File.GetCreationTimeUtc(sourcePath));
-                        File.SetLastWriteTimeUtc(temp, item.ModifiedUtc);
-                    }
-                    else
-                    {
-                        DateTime now = DateTime.UtcNow;
-                        File.SetCreationTimeUtc(temp, now);
-                        File.SetLastWriteTimeUtc(temp, now);
+                        CheckFolder(Path.GetDirectoryName(backup));
+                        if (Exists(backup)) throw new Skip("已有同名备份：" + backup);
+                        if ((File.GetAttributes(sourcePath) & FileAttributes.ReadOnly) != 0)
+                            throw new Skip("原文件为只读，无法覆盖。");
                     }
                 }
-                CheckFolder(folder);
-                if (!Replace) Directory.CreateDirectory(folder);
-                CheckSource(item);
-                token.ThrowIfCancellationRequested();
-                Install(temp, target, sourcePath, backup);
-                string message = "已保存至 " + MediaPaths.Plain(target) + (backup == null ? "" : "\n原件备份：" + MediaPaths.Plain(backup));
-                return new Result(State.Saved, message + note, length) { Output = target, Backup = backup, Facts = facts };
+                // A rejected result should leave no empty output folder among the user's files.
+                string staging = Trial ? Path.GetTempPath() : (Directory.Exists(folder) ? folder : item.Folder);
+                string temp = MediaPaths.ForIO(Path.Combine(staging,
+                    "lightpress-" + Guid.NewGuid().ToString("N") + ".tmp"));
+                try
+                {
+                    long length;
+                    bool sampled = false;
+                    VideoFacts facts = null;
+                    string note = "";
+                    using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read))
+                    {
+                        CheckSource(item);
+                        if (item.Video)
+                        {
+                            length = encoder.Convert(sourcePath, item.Bytes, temp, ext, Trial, Replace, token, report, out sampled, out facts);
+                        }
+                        else if (Policy != null && ImagePolicy.Tool != null)
+                            length = Policy.Convert(item, source, Trial ? null : temp, ext, LongEdge, Quality, token, out note);
+                        else if (Format != "JPG" || LongEdge != 0)
+                            length = Photo.ConvertFormat(source, Trial ? null : temp, Quality, Replace, token, out note, ext, LongEdge, encoder);
+                        else if (!Trial && trialCache != null)
+                        {
+                            TrialCache.Entry cached;
+                            if (trialCache.TryGet(item, Quality, Replace, out cached))
+                            {
+                                note = cached.Note;
+                                length = Photo.SaveFromCachedBytes(cached.Data, temp, cached.Width, cached.Height, token);
+                            }
+                            else
+                            {
+                                byte[] encodedBytes;
+                                int w, h;
+                                length = Photo.Convert(source, temp, Quality, Replace, true, false, token,
+                                    out note, out encodedBytes, out w, out h);
+                            }
+                        }
+                        else
+                        {
+                            byte[] encodedBytes;
+                            int w, h;
+                            bool capture = Trial && trialCache != null;
+                            length = Photo.Convert(source, Trial ? null : temp, Quality, Replace, !Trial, capture, token,
+                                out note, out encodedBytes, out w, out h);
+                            if (capture && encodedBytes != null && (double)length / item.Bytes <= 0.95)
+                                trialCache.Put(item, Quality, Replace, new TrialCache.Entry(encodedBytes, note, w, h));
+                        }
+                        token.ThrowIfCancellationRequested();
+                        CheckSource(item);
+                        if (length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
+                        if (Trial)
+                        {
+                            bool recommended = (double)length / item.Bytes <= 0.95;
+                            string text = sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
+                            if (!recommended) text += "预计节省不足 5%。";
+                            return new Result(recommended ? State.Recommended : State.LittleGain, text + note, length)
+                                { Estimated = sampled, Facts = facts };
+                        }
+                        bool conversion = item.Video ? encoder.HeightLimit > 0 || encoder.FrameLimit > 0 :
+                            LongEdge > 0 || (Policy != null && !Policy.Same(ImagePolicy.Defaults())) ||
+                            (Format != "JPG" && Format != "Original" &&
+                                !String.Equals(ext, Path.GetExtension(item.Source), StringComparison.OrdinalIgnoreCase));
+                        if (length >= item.Bytes && (Replace || !conversion)) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
+                        if (item.Video || Policy == null || Policy.Dates)
+                        {
+                            if (!item.Video && Policy != null)
+                                File.SetCreationTimeUtc(temp, File.GetCreationTimeUtc(sourcePath));
+                            File.SetLastWriteTimeUtc(temp, item.ModifiedUtc);
+                        }
+                        else
+                        {
+                            DateTime now = DateTime.UtcNow;
+                            File.SetCreationTimeUtc(temp, now);
+                            File.SetLastWriteTimeUtc(temp, now);
+                        }
+                    }
+                    CheckFolder(folder);
+                    if (!Replace) Directory.CreateDirectory(folder);
+                    CheckSource(item);
+                    token.ThrowIfCancellationRequested();
+                    Install(temp, target, sourcePath, backup);
+                    string message = "已保存至 " + MediaPaths.Plain(target) + (backup == null ? "" : "\n原件备份：" + MediaPaths.Plain(backup));
+                    return new Result(State.Saved, message + note, length) { Output = target, Backup = backup, Facts = facts };
+                }
+                finally
+                {
+                    if (File.Exists(temp)) File.Delete(temp);
+                }
             }
             finally
             {
-                if (File.Exists(temp)) File.Delete(temp);
+                if (reserved) reservations.Release(target, backup);
             }
         }
     }

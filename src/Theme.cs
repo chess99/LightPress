@@ -44,6 +44,7 @@ namespace LightPress
                 brush.Freeze();
                 window.Resources[key] = brush;
             };
+            put("ScrollInk", "#BEBCC8", "#626471");
             put("Ink", "#242433", "#F1F2F6");
             put("Sub", "#656779", "#B6BBCA");
             put("Line", "#E1E1E7", "#373942");

@@ -39,14 +39,27 @@ namespace LightPress
             return lower;
         }
 
-        internal static void Group(IEnumerable<Media> rows)
+        internal static List<KeyValuePair<Media, PhotoComparison>> Calculate(IEnumerable<Media> rows)
         {
-            var groups = rows.Where(x => x.Picture != null && x.CanSelect)
-                .GroupBy(x => new { x.Picture.Format, Lower = Band(x.Picture.Pixels) });
+            var output = new List<KeyValuePair<Media, PhotoComparison>>();
+            var groups = rows.Where(x => x.CanSelect && !x.Excluded)
+                .Select(x => new { Row = x, Image = x.Picture }).Where(x => x.Image != null)
+                .GroupBy(x => new { x.Image.Format, Lower = Band(x.Image.Pixels) });
             foreach (var group in groups)
             {
-                var summary = new PhotoComparison(group.Key.Lower, group.Select(x => x.PixelBits).ToArray());
-                foreach (Media row in group) row.SetComparison(summary);
+                var summary = new PhotoComparison(group.Key.Lower, group.Select(x => x.Image.BitsPerPixel).ToArray());
+                foreach (var entry in group)
+                    output.Add(new KeyValuePair<Media, PhotoComparison>(entry.Row, summary));
+            }
+            return output;
+        }
+
+        internal static void Group(IEnumerable<Media> rows, bool silent = false)
+        {
+            foreach (var pair in Calculate(rows))
+            {
+                if (silent) pair.Key.SetComparisonSilent(pair.Value);
+                else pair.Key.SetComparison(pair.Value);
             }
         }
 
@@ -124,12 +137,24 @@ namespace LightPress
             }
         }
 
+        internal void SetPictureSilent(PhotoFacts facts, string error = null)
+        {
+            Picture = facts;
+            PictureError = error;
+            Peers = null;
+        }
+
         internal void SetPicture(PhotoFacts facts, string error = null)
         {
             Picture = facts;
             PictureError = error;
             Peers = null;
             Notify("");
+        }
+
+        internal void SetComparisonSilent(PhotoComparison peers)
+        {
+            Peers = peers;
         }
 
         internal void SetComparison(PhotoComparison peers)

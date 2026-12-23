@@ -1,0 +1,26 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="轻压  ·  排除目录" Width="620" Height="408" MinWidth="490" MinHeight="320"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" FontFamily="Microsoft YaHei UI"
+        FontSize="13" Foreground="#242433" Background="White" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+  <Border x:Name="RulesPage" Background="White" Padding="24,20">
+  <Grid>
+    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+    <DockPanel>
+      <Button x:Name="Add" Content="＋ 添加目录" Height="34" DockPanel.Dock="Right"/>
+      <TextBlock Text="排除目录" FontWeight="Bold" FontSize="18" VerticalAlignment="Center"/>
+    </DockPanel>
+    <TextBlock x:Name="Hint" Grid.Row="1" Text="立即隐藏目录和子目录中的文件并取消勾选。默认只在本次打开轻压期间生效。" Margin="0,12,0,16" TextWrapping="Wrap" Foreground="#656779" LineHeight="21"/>
+    <Border Grid.Row="2" Background="#FAFAFC" CornerRadius="9" BorderBrush="#E6E5EB" BorderThickness="1" Padding="13,6">
+      <Grid>
+        <TextBlock x:Name="EmptyRules" Text="还没有排除的目录" Foreground="#747580" VerticalAlignment="Center" HorizontalAlignment="Center"/>
+        <ScrollViewer x:Name="RuleScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel x:Name="Rules"/></ScrollViewer>
+      </Grid>
+    </Border>
+    <DockPanel Grid.Row="3" Margin="0,16,0,0">
+      <Button x:Name="Done" Content="完成" DockPanel.Dock="Right" Width="84" IsCancel="True" Height="35"/>
+      <TextBlock Text="“始终排除”的路径将加密保存在本机。移除规则不会修改文件。" FontSize="12" Foreground="#656779" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0"/>
+    </DockPanel>
+  </Grid>
+  </Border>
+</Window>

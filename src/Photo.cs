@@ -86,7 +86,7 @@ namespace LightPress
             return 1;
         }
 
-        static BitmapSource Upright(BitmapSource image, int orientation)
+        internal static BitmapSource Upright(BitmapSource image, int orientation)
         {
             if (orientation < 2 || orientation > 8) return image;
             var m = Matrix.Identity;
@@ -153,7 +153,7 @@ namespace LightPress
             catch (FileFormatException) { throw new Skip("无法读取图片头。"); }
         }
 
-        internal static long Convert(Stream source, string output, int quality, bool replace,
+        internal static long ConvertFormat(Stream source, string output, int quality, bool replace,
                                      CancellationToken token, out string note, string ext = ".jpg", int maximum = 0, VideoEncoder tools = null)
         {
             BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand, token);
@@ -165,6 +165,69 @@ namespace LightPress
             var image = PictureOutput.Scale(Upright(input, Orientation(metadata)), maximum);
             token.ThrowIfCancellationRequested();
             return PictureOutput.Save(image, frame, ext, output, quality, tools, token);
+        }
+
+        internal static void VerifyJpeg(Stream dest, int expectedWidth, int expectedHeight, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            dest.Position = 0;
+            var picture = new JpegBitmapDecoder(dest, BitmapCreateOptions.IgnoreImageCache,
+                BitmapCacheOption.OnLoad).Frames[0];
+            if (picture.PixelWidth != expectedWidth || picture.PixelHeight != expectedHeight)
+                throw new InvalidDataException("JPG 尺寸校验失败。");
+            // Force pixel decoding even if the codec deferred it until first use.
+            var line = new byte[picture.PixelWidth * 4];
+            picture.CopyPixels(new Int32Rect(0, picture.PixelHeight - 1, picture.PixelWidth, 1), line, line.Length, 0);
+        }
+
+        internal static long SaveFromCachedBytes(byte[] data, string output, int expectedWidth, int expectedHeight,
+                                                 CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            using (var dest = new FileStream(output, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                dest.Write(data, 0, data.Length);
+                VerifyJpeg(dest, expectedWidth, expectedHeight, token);
+                return dest.Length;
+            }
+        }
+
+        internal static long Convert(Stream source, string output, int quality, bool replace,
+                                     CancellationToken token, out string note)
+        {
+            byte[] ignored;
+            int w, h;
+            return Convert(source, output, quality, replace, output != null, false, token,
+                out note, out ignored, out w, out h);
+        }
+
+        internal static long Convert(Stream source, string output, int quality, bool replace,
+                                     bool verify, bool captureBytes, CancellationToken token,
+                                     out string note, out byte[] encodedBytes, out int width, out int height)
+        {
+            encodedBytes = null;
+            BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand, token);
+            CheckSize(frame.PixelWidth, frame.PixelHeight);
+
+            var metadata = frame.Metadata as BitmapMetadata;
+            var image = Upright(Matte(frame, replace, token, out note), Orientation(metadata));
+            width = image.PixelWidth;
+            height = image.PixelHeight;
+            token.ThrowIfCancellationRequested();
+            var encoder = new JpegBitmapEncoder { QualityLevel = quality };
+            encoder.Frames.Add(BitmapFrame.Create(image, null, null, null));
+            using (Stream dest = output == null ? (Stream)new MemoryStream() :
+                new FileStream(output, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                encoder.Save(dest);
+                token.ThrowIfCancellationRequested();
+                if (verify) VerifyJpeg(dest, width, height, token);
+                if (captureBytes && output == null && dest.Length <= TrialCache.MaxSingleEntryBytes)
+                {
+                    encodedBytes = ((MemoryStream)dest).ToArray();
+                }
+                return dest.Length;
+            }
         }
     }
 }

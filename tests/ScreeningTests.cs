@@ -184,7 +184,7 @@ namespace LightPress
             ui.Find<ProgressBar>("Progress").Visibility = Visibility.Collapsed;
             ui.Find<Button>("Stop").Visibility = Visibility.Collapsed;
             ui.Find<TextBlock>("ActivityText").Text = "图片初筛  8 / 8 张图片  ·  同组偏大 2 张";
-            Shot(ui, "screening");
+            Shot(ui, "screening", 1270, 805);
             ui.SelectLargePhotos();
             Shot(ui, "screening-compact", 974, 630);
             examples[0].SetAnalysis(new Inspection { FineJpeg = true, Enough = true });

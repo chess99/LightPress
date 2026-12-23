@@ -126,6 +126,37 @@ namespace LightPress
             }
         }
 
+        const int BlocksPerAxis = (Side - 16) / 8; // 16
+        const int MaxBlocks = BlocksPerAxis * BlocksPerAxis; // 256
+        readonly double[] origMean = new double[MaxBlocks];
+        readonly double[] origVar = new double[MaxBlocks];
+        readonly double[] origEdge = new double[MaxBlocks];
+        readonly bool[] origValid = new bool[MaxBlocks];
+
+        void PrecomputeOriginalBlocks(byte[] original)
+        {
+            int idx = 0;
+            for (int top = 8; top < Side - 8; top += 8)
+            for (int left = 8; left < Side - 8; left += 8, idx++)
+            {
+                double a = 0, aa = 0, edge = 0;
+                for (int y = top; y < top + 8; y++)
+                for (int x = left; x < left + 8; x++)
+                {
+                    int p = y * Side + x;
+                    double u = original[p];
+                    a += u; aa += u * u;
+                    edge += Math.Abs(u - original[p - 1]) + Math.Abs(u - original[p - Side]);
+                }
+                a /= 64;
+                double variance = aa / 64 - a * a;
+                origMean[idx] = a;
+                origVar[idx] = variance;
+                origEdge[idx] = edge;
+                origValid[idx] = variance >= 64 && edge >= 128;
+            }
+        }
+
         internal sealed class Score
         {
             internal int Blocks;
@@ -138,26 +169,27 @@ namespace LightPress
 
             // 8x8 local luminance SSIM, L=255, K1=.01, K2=.03. Ignore smooth
             // blocks and the crop boundary. Flat skies must not inflate the mean.
-            internal bool Measure(byte[] original, float[] rebuilt)
+            internal bool Measure(byte[] original, float[] rebuilt,
+                double[] meanA, double[] varA, double[] edgeA, bool[] validA)
             {
                 int count = 0;
                 double sum = 0;
+                int idx = 0;
                 for (int top = 8; top < Side - 8; top += 8)
-                for (int left = 8; left < Side - 8; left += 8)
+                for (int left = 8; left < Side - 8; left += 8, idx++)
                 {
-                    double a = 0, b = 0, aa = 0, bb = 0, ab = 0, edge = 0, edgeAfter = 0;
+                    if (!validA[idx]) continue;
+                    double a = meanA[idx], variance = varA[idx], edge = edgeA[idx];
+                    double b = 0, bb = 0, ab = 0, edgeAfter = 0;
                     for (int y = top; y < top + 8; y++)
                     for (int x = left; x < left + 8; x++)
                     {
                         int p = y * Side + x;
                         double u = original[p], v = rebuilt[p];
-                        a += u; b += v; aa += u * u; bb += v * v; ab += u * v;
-                        edge += Math.Abs(u - original[p - 1]) + Math.Abs(u - original[p - Side]);
+                        b += v; bb += v * v; ab += u * v;
                         edgeAfter += Math.Abs(v - rebuilt[p - 1]) + Math.Abs(v - rebuilt[p - Side]);
                     }
-                    a /= 64; b /= 64;
-                    double variance = aa / 64 - a * a;
-                    if (variance < 64 || edge < 128) continue;
+                    b /= 64;
                     double similarity = ((2 * a * b + 6.5025) * (2 * (ab / 64 - a * b) + 58.5225)) /
                         ((a * a + b * b + 6.5025) * (variance + bb / 64 - b * b + 58.5225));
                     sum += similarity;
@@ -178,11 +210,12 @@ namespace LightPress
         {
             if (pixels.Length != Side * Side) throw new ArgumentException("抽样尺寸不匹配。");
             regions++;
+            PrecomputeOriginalBlocks(pixels);
             for (int i = 0; i < Scales.Length; i++)
             {
                 token.ThrowIfCancellationRequested();
                 Scales[i].Restore(pixels, intermediate, restored);
-                if (scores[i].Measure(pixels, restored) && i == 1)
+                if (scores[i].Measure(pixels, restored, origMean, origVar, origEdge, origValid) && i == 1)
                 {
                     informative++;
                     periodic[RepeatedSpacing(pixels)]++;

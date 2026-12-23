@@ -465,11 +465,15 @@ namespace LightPress
 
         static partial void RunCore()
         {
+            Environment.SetEnvironmentVariable("LIGHTPRESS_NO_CACHE", "1");
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
             work = Path.GetFullPath(Path.Combine("build", "case-" + Guid.NewGuid().ToString("N")));
             Directory.CreateDirectory(work);
             try
             {
+                TestPreviews();
+                TestExclusions();
+                TestInteractiveWorkflow();
                 TestInspection();
                 TestScanner();
                 TestLargeLibrary();
@@ -482,6 +486,7 @@ namespace LightPress
                 TestVideos();
                 TestWorkflow();
                 TestWorkspace();
+                TestOptimizations();
                 Expect(Directory.GetFiles(MediaPaths.Extended(work), "*.tmp", SearchOption.AllDirectories).Length == 0, "no leftover temporary files");
                 Console.WriteLine("Passed " + passed + " checks");
             }

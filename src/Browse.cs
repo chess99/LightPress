@@ -203,6 +203,10 @@ namespace LightPress
                 add("取消勾选所选项", () => MarkSelected(false));
             }
             add("打开文件", () => OpenPath(CurrentPath(row), false));
+            if (!row.Video) add("大图预览", () => Preview(row));
+            add("复制原路径", () => { if (!CopyPath(row.Source)) Notice("剪贴板暂不可用。"); });
+            if (row.Backup != null) add("复制备份路径", () => { if (!CopyPath(row.Backup)) Notice("剪贴板暂不可用。"); });
+            if (!saving && !scanning) add("排除所在目录", () => ChangeRule(row.Folder, true, true));
             add("查看详情", () => ShowText(row.Name, row.Details));
             if (row.Analysis != null) add("查看分析报告", () => ShowAnalysis(row));
             if (row.Output != null) add("打开压缩文件所在目录", () => OpenPath(row.Output, true));
@@ -217,6 +221,7 @@ namespace LightPress
             Window.Closed += (s,e) => ClearPreview();
             table.SelectionChanged += (s,e) => { if (table.SelectedItems.Count == 0) ClearPreview(); };
             table.PreviewMouseLeftButtonDown += async (s,e) => {
+                Interacted();
                 var source = e.OriginalSource as DependencyObject;
                 var line = Ancestor<DataGridRow>(source);
                 if (line == null || Busy || Ancestor<ButtonBase>(source) != null) return;

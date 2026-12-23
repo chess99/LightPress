@@ -24,6 +24,7 @@ namespace LightPress
     {
         public readonly long BitsPerSecond;
         public readonly bool Total;
+        public readonly string Codec;
         public readonly string Format;
         public readonly int Width, Height;
         public readonly double Seconds, Fps;
@@ -32,6 +33,7 @@ namespace LightPress
         {
             BitsPerSecond = rate;
             Total = total;
+            Codec = codec ?? "";
             Width = width;
             Height = height;
             Seconds = seconds;
@@ -39,7 +41,7 @@ namespace LightPress
             var time = TimeSpan.FromSeconds(seconds);
             string duration = (int)time.TotalHours > 0 ? ((int)time.TotalHours) + ":" + time.ToString(@"mm\:ss") :
                 time.ToString(@"mm\:ss");
-            Format = (codec ?? "").ToUpperInvariant() + " · " + width + "×" + height +
+            Format = Codec.ToUpperInvariant() + " · " + width + "×" + height +
                 (fps > 0 ? " · " + fps.ToString("0.##", CultureInfo.InvariantCulture) + " fps" : "") + " · " + duration;
         }
 
@@ -103,8 +105,30 @@ namespace LightPress
                 return Priority == 1 ? "分析未见明显冗余，仍可试压。" : "证据不足。请先初筛、分析或试压。";
             }
         }
-        public string Name { get { return Path.GetFileName(Source); } }
-        public string Folder { get { return Path.GetDirectoryName(Source); } }
+        public string Name { get; private set; }
+        public string Folder { get; private set; }
+        public string OriginalPath { get { return Backup ?? MediaPaths.ForIO(Source); } }
+        public string ThumbnailPath { get { return Video ? null : OriginalPath; } }
+        public string FolderLabel
+        {
+            get
+            {
+                if (Status == State.Skipped || Status == State.Error) return RowNote;
+                if (Folder.Length <= 35) return Folder;
+                return Folder.Substring(0, 3) + "…" + Folder.Substring(Folder.Length - 30);
+            }
+        }
+        public string AttributesLine
+        {
+            get
+            {
+                if (Facts != null || Picture != null || (Analysis != null && Analysis.PhotoInfo != null)) return Subtitle;
+                return Path.GetExtension(Name).TrimStart('.').ToUpperInvariant() + "  ·  " +
+                    ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+            }
+        }
+        internal volatile bool Excluded;
+        internal bool InView;
         public string Size { get { return Display.Size(Bytes); } }
         public State Status { get; private set; }
         public long After { get; private set; }
@@ -180,7 +204,7 @@ namespace LightPress
             get { return chosen; }
             set
             {
-                if (chosen == value || (value && !CanSelect)) return;
+                if (chosen == value || (value && (!CanSelect || Excluded))) return;
                 chosen = value;
                 Notify("Chosen");
             }
@@ -191,6 +215,8 @@ namespace LightPress
         internal Media(string path, bool video, long length, DateTime modifiedUtc)
         {
             Source = path;
+            Name = Path.GetFileName(path);
+            Folder = Path.GetDirectoryName(path);
             Video = video;
             Bytes = length;
             ModifiedUtc = modifiedUtc;
@@ -201,6 +227,12 @@ namespace LightPress
         {
             long limit = Video ? videoLimit : photoLimit;
             return limit >= 0 && Bytes >= limit;
+        }
+
+        internal void SetFactsSilent(VideoFacts facts, string error = null)
+        {
+            Facts = facts;
+            ProbeError = error;
         }
 
         public void SetFacts(VideoFacts facts, string error = null)

@@ -103,6 +103,7 @@ namespace LightPress
             }
             if (outputFormat != format || edge != photoEdge || !policy.Same(next))
             {
+                trialCache.Clear();
                 policy = next;
                 outputFormat = format;
                 photoEdge = edge;
@@ -119,6 +120,7 @@ namespace LightPress
                 if (q == 80 || q == 90 || q == 95) Find<RadioButton>("Q" + q).IsChecked = true;
                 else
                 {
+                    trialCache.Clear();
                     customQuality = q;
                     var custom = Find<RadioButton>("Custom");
                     custom.Content = q;
@@ -177,16 +179,15 @@ namespace LightPress
             var direction = column.SortDirection == ListSortDirection.Descending ?
                 ListSortDirection.Ascending : ListSortDirection.Descending;
             var missing = view.Cast<Media>().Where(m => m.PixelCount == 0 && m.CanSelect).ToList();
+            var current = rows;
             foreach (var group in missing.GroupBy(m => m.Video))
             {
-                if (closeAfterStop || !await ReadMetadata(group.Key, group.ToList())) return;
+                if (closeAfterStop || rows != current || Busy || projecting) return;
+                await ReadMetadata(group.Key, group.ToList());
             }
-            using (view.DeferRefresh())
-            {
-                view.SortDescriptions.Clear();
-                view.SortDescriptions.Add(new SortDescription("PixelCount", direction));
-            }
-            foreach (var c in table.Columns) c.SortDirection = c == column ? (ListSortDirection?)direction : null;
+            if (closeAfterStop || rows != current || Busy || projecting) return;
+            SortBy("PixelCount", direction, false);
+            await ViewReady;
             if (view.Count > 0) table.ScrollIntoView(view.GetItemAt(0));
         }
     }

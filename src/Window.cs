@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
+using System.Threading.Tasks;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("轻压")]
 [assembly: AssemblyProduct("LightPress")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 [assembly: AssemblyCopyright("Copyright © 2026 chess99 and LightPress contributors · MIT")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -50,9 +50,12 @@ namespace LightPress
     {
         internal readonly Window Window;
         readonly VideoEncoder encoder = new VideoEncoder();
+        internal readonly TrialCache trialCache = new TrialCache();
+        internal readonly ResultCache resultCache = new ResultCache();
         readonly Dictionary<string, CheckBox> roots = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         readonly DataGrid table;
         readonly CheckBox allCheck;
+        readonly PropertyChangedEventHandler selectionChanged;
         readonly TextBox search;
         readonly DispatcherTimer searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
         List<Media> rows = new List<Media>();
@@ -124,8 +127,7 @@ namespace LightPress
         internal MainWindow()
         {
             var assembly = Assembly.GetExecutingAssembly();
-            using (var input = assembly.GetManifestResourceStream("Main.xaml"))
-                Window = (Window)XamlReader.Load(input);
+            Window = LoadWindow("Main.xaml");
             using (var stream = assembly.GetManifestResourceStream("app.ico"))
             {
                 var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -134,13 +136,37 @@ namespace LightPress
             }
 
             table = Find<DataGrid>("Table");
+            table.Tag = true;
+            table.Resources["ThumbVisibility"] = Visibility.Visible;
+            Btn("ThumbMode").Click += (s,e) => {
+                Interacted();
+                bool hide = (Visibility)table.Resources["ThumbVisibility"] == Visibility.Visible;
+                table.Resources["ThumbVisibility"] = hide ? Visibility.Collapsed : Visibility.Visible;
+                Show("ThumbOff", hide);
+                Btn("ThumbMode").ToolTip = hide ? "显示图片缩略图" : "隐藏缩略图，减少网络盘读取";
+            };
+            table.SizeChanged += (s,e) => {
+                if (!e.WidthChanged || view == null || scanning) return;
+                Find<Grid>("SearchPanel").Width = table.ActualWidth < 720 ? 135 : 166;
+                PaintSelection();
+            };
+            selectionChanged = Changed;
             allCheck = (CheckBox)table.Columns[0].Header;
             search = Find<TextBox>("Search");
             Btn("Close").Click += (s, e) => Window.Close();
             Btn("Minimize").Click += (s, e) => Window.WindowState = WindowState.Minimized;
             Btn("Maximize").Click += (s, e) => Window.WindowState =
                 Window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+            var root = Find<Border>("Root");
+            Action roundCorners = () => {
+                double radius = Window.WindowState == WindowState.Maximized ? 0 : 14;
+                root.CornerRadius = new CornerRadius(radius);
+                root.Clip = radius == 0 ? null : new RectangleGeometry(
+                    new Rect(0, 0, root.ActualWidth, root.ActualHeight), radius, radius);
+            };
+            root.SizeChanged += (s,e) => roundCorners();
             Window.StateChanged += (s, e) => {
+                roundCorners();
                 bool max = Window.WindowState == WindowState.Maximized;
                 Find<System.Windows.Shapes.Path>("MaxIcon").Data = Geometry.Parse(max ?
                     "M0 3 H8 V11 H0 Z M3 3 V0 H11 V8 H8" : "M0 0 H10 V10 H0 Z");
@@ -148,7 +174,20 @@ namespace LightPress
             };
             Window.Closing += OnClosing;
             SetupWorkspace();
-            Btn("Help").Click += (s, e) => ShowText("轻压 1.3   ·   使用说明",
+            Window.Closed += (s, e) => {
+                CancelProjection();
+                searchTimer.Stop();
+                CancelReads();
+                trialCache.Clear();
+                resultCache.Save();
+            };
+            SetupRules();
+            Btn("PhotoPause").Click += (s,e) => PauseRead(false);
+            Btn("VideoPause").Click += (s,e) => PauseRead(true);
+            Btn("PhotoStop").Click += (s,e) => StopRead(false);
+            Btn("VideoStop").Click += (s,e) => StopRead(true);
+            Btn("ClearSelection").Click += (s,e) => ClearSelection();
+            Btn("Help").Click += (s, e) => ShowText("轻压 1.4   ·   使用说明",
                 "扫描\n点击磁盘名展开目录树，勾选需要的范围。单击预览，Shift 连选后右键勾选，只处理当前列表中已勾选的文件。点击分辨率读取尺寸并按像素数排序。\n\n虚大提示\n灰色为待测。黄、橙可表示初筛或分析线索。试压后绿、黄、橙、红分别表示节省不足 10%、至少 10%、30%、50%。\n\n设置\n展开更多设置后点击应用，当前会话有效。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
                 "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。不足 5 张时用每像素绝对位数辅助判断。点击「只选偏大图片」可缩小分析或试压范围。状态筛选与媒体类型独立。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
@@ -157,22 +196,22 @@ namespace LightPress
                 "保存\nJPG 质量越高，文件通常越大。高级设置保留透明度时，透明图转 JPG 会跳过。选择删除透明度后会填白。图片元数据可能丢失。视频可用 CPU 或 NVENC，分辨率、帧率只降不升，音频直接复制。\n\n" +
                 "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
                 "本机编码环境\n" + (encoder.Diagnosis ?? "正在检测编码器") + "\n\n" + LicenseText());
-            Btn("AddFolder").Click += (s, e) => {
+            Btn("AddFolder").Click += async (s, e) => {
                 try
                 {
                     string path = FolderPicker.Pick(new WindowInteropHelper(Window).Handle);
-                    if (path != null) AddFolders(new[] { path });
+                    if (path != null) await AddExistingFolders(new[] { path });
                 }
                 catch (Exception ex) { Notice(ex.Message); }
             };
             Window.PreviewDragOver += (s, e) => {
-                e.Effects = !Busy && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+                e.Effects = !scanning && !saving && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
                 e.Handled = true;
             };
-            Window.PreviewDrop += (s, e) => {
-                if (Busy || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-                AddFolders((string[])e.Data.GetData(DataFormats.FileDrop));
+            Window.PreviewDrop += async (s, e) => {
+                if (scanning || saving || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
                 e.Handled = true;
+                await AddExistingFolders((string[])e.Data.GetData(DataFormats.FileDrop));
             };
 
             Btn("Scan").Click += async (s, e) => await Scan();
@@ -209,16 +248,17 @@ namespace LightPress
                 bool replace = On("Overwrite");
                 Text("SaveHint").Text = replace ? "原件移至「压缩前备份」，仍占用空间" : "副本保存在原目录下的「轻压输出」";
                 Text("SaveHint").SetResourceReference(TextBlock.ForegroundProperty, replace ? "Warning" : "Sub");
-                InvalidateTrials(true);
+                trialCache.Clear(); InvalidateTrials(true);
             };
             foreach (var q in new[] { "Q80", "Q90", "Q95", "Custom" })
                 Find<RadioButton>(q).Checked += (s, e) => {
-                    InvalidateTrials(false);
+                    trialCache.Clear(); InvalidateTrials(false);
                     if (Find<Border>("Advanced").IsVisible) Find<Slider>("QualityInput").Value = Quality;
                 };
             string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter", "AnyStatus" };
             foreach (string tab in tabs)
                 Find<RadioButton>(tab).Checked += (s, e) => {
+                    Interacted();
                     int tabIndex = Array.IndexOf(tabs, ((RadioButton)s).Name);
                     if (tabIndex <= 2) mediaType = tabIndex;
                     else filter = tabIndex == 6 ? 0 : tabIndex;
@@ -226,15 +266,35 @@ namespace LightPress
                     if (!updating) Refresh();
                 };
 
+            search.PreviewKeyDown += (s,e) => {
+                if (e.Key == Key.Escape) { search.Clear(); e.Handled = true; }
+            };
+            Btn("ClearQuery").Click += (s,e) => { search.Clear(); search.Focus(); };
             search.TextChanged += (s, e) => {
+                Interacted();
                 Show("SearchHint", search.Text.Length == 0);
+                Show("ClearQuery", search.Text.Length != 0);
                 searchTimer.Stop();
                 searchTimer.Start();
             };
             searchTimer.Tick += (s, e) => { searchTimer.Stop(); query = search.Text.Trim(); Refresh(); };
+            table.PreviewKeyDown += (s,e) => {
+                Interacted();
+                var row = table.SelectedItem as Media;
+                if ((e.Key == Key.Space || e.Key == Key.Enter) && Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) != null) return;
+                if (e.Key == Key.Enter && row != null) { Preview(row); e.Handled = true; }
+                if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { table.SelectAll(); e.Handled = true; }
+                if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && row != null)
+                { if (!CopyPath(row.OriginalPath)) Notice("剪贴板暂不可用。"); e.Handled = true; }
+            };
+            table.PreviewMouseWheel += (s,e) => Interacted();
             SetupResults();
+            table.Sorting += OnTableSorting;
             table.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => {
                 var button = e.OriginalSource as Button;
+                if (button != null && (string)button.Tag == "ExcludeRow")
+                    ChangeRule(((Media)button.DataContext).Folder, true, true);
+                if (button != null && (string)button.Tag == "Preview") Preview((Media)button.DataContext);
                 if (button != null && (string)button.Tag == "Details") Details(button, (Media)button.DataContext);
                 if (button != null && (string)button.Tag == "Finding") ShowAnalysis((Media)button.DataContext);
             }));
@@ -249,6 +309,7 @@ namespace LightPress
 
         internal void Initialize()
         {
+            LoadRules(new ExclusionStore());
             var screen = SystemParameters.WorkArea;
             double scale = Math.Min(1.0, Math.Min(screen.Width / Window.MinWidth, screen.Height / Window.MinHeight));
             if (scale < 1)
@@ -287,10 +348,16 @@ namespace LightPress
             Find<StackPanel>("GpuBadge").ToolTip = encoder.Diagnosis;
         }
 
-        internal void AddFolders(string[] paths)
+        async Task AddExistingFolders(string[] paths)
         {
-            var folders = paths.Where(Directory.Exists).ToList();
-            if (folders.Count == 0) { Notice("请拖入文件夹。"); return; }
+            var valid = await Task.Run(() => paths.Where(path => Directory.Exists(MediaPaths.ForIO(path))).ToArray());
+            if (scanning || saving || !Window.IsVisible) return;
+            if (valid.Length == 0) { Notice("没有可访问的文件夹。请检查路径或网络连接。"); return; }
+            AddFolders(valid);
+        }
+
+        internal void AddFolders(string[] folders)
+        {
             foreach (var entry in roots)
                 if (entry.Key.Length == 3) entry.Value.IsChecked = false;
             foreach (string path in folders)

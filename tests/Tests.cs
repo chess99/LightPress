@@ -17,6 +17,7 @@ namespace LightPress
         {
             try
             {
+                Environment.SetEnvironmentVariable("LIGHTPRESS_NO_CACHE", "1");
                 AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
                 AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
                 Directory.SetCurrentDirectory(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..")));
@@ -60,6 +61,9 @@ namespace LightPress
                 Theme.Apply(win.Window, true);
                 win.Find<Button>("EngineToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Shot(win, "settings", 1430, 1820);
+                for (int i = 0; i < 10; i++)
+                    win.AddRoot(((char)('E' + i)) + @":\", false, "300 GB");
+                Shot(win, "scrollbars", 1430, 884);
                 win.Find<Button>("Options").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Shot(win, "compact", 974, 630);
                 Console.WriteLine("PASS WPF layouts");
