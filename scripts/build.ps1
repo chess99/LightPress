@@ -1,12 +1,9 @@
 param([switch]$Test, [switch]$Package, [string]$Tag)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
-$version = (Get-Content -LiteralPath VERSION -Raw).Trim()
-if ($version -notmatch '^(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}$' -or
-    ($version.Split('.') | Where-Object { [int]$_ -gt 65534 })) {
-    throw 'VERSION must be a three-part release version (0-65534 per component)'
-}
-if ($Tag -and $Tag -cne "v$version") { throw "Tag must match VERSION (v$version)" }
+. "$PSScriptRoot\version.ps1"
+$version = if ($PSBoundParameters.ContainsKey('Tag')) { Get-LightPressVersion $Tag } else { Get-LightPressLocalVersion }
+$numeric = $version.Split('-')[0]
 $net = Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319'
 $compiler = Join-Path $net 'csc.exe'
 if (-not (Test-Path -LiteralPath $compiler)) { throw '.NET Framework 4.8 x64 required' }
@@ -15,10 +12,10 @@ $common = @('/nologo', '/optimize+', '/platform:x64', '/codepage:65001', '/warna
     '/r:System.Xaml.dll,System.Web.Extensions.dll,System.Security.dll,System.Net.Http.dll,System.IO.Compression.dll')
 New-Item -ItemType Directory -Force -Path build, dist, artifacts | Out-Null
 @"
-[assembly: System.Reflection.AssemblyVersion("$version.0")]
+[assembly: System.Reflection.AssemblyVersion("$numeric.0")]
 [assembly: System.Reflection.AssemblyInformationalVersion("$version")]
 "@ | Set-Content -LiteralPath build\Version.cs -Encoding Ascii
-(Get-Content -LiteralPath src\app.manifest -Raw -Encoding UTF8).Replace('@VERSION@', $version) |
+(Get-Content -LiteralPath src\app.manifest -Raw -Encoding UTF8).Replace('@VERSION@', $numeric) |
     Set-Content -LiteralPath build\app.manifest -Encoding UTF8
 & $compiler @common /out:build\Icon.exe scripts\Icon.cs
 if ($LASTEXITCODE) { throw 'Icon compilation failed' }

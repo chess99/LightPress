@@ -50,7 +50,7 @@ namespace LightPress
             var win = new MainWindow();
             var dialog = win.CreateUpdateDialog();
             var page = InfoPage(dialog);
-            Expect(win.Find<TextBlock>("CurrentVersion").Text == "v" + Updater.Current &&
+            Expect(win.Find<TextBlock>("CurrentVersion").Text == Updater.DisplayVersion &&
                 ((CheckBox)page.FindName("AutoCheck")).IsChecked == false, "version and startup check defaults");
             RenderDetails(dialog, "updates", 478);
             win.SetRelease(next, false);
@@ -71,11 +71,13 @@ namespace LightPress
 
         static void TestPackage()
         {
-            var release = Release.Parse("{\"tag_name\":\"v" + Updater.Current + "\"}", new Version("0.0.0"));
+            var release = Release.Parse("{\"tag_name\":\"v" + Updater.Current + "\"}", new Version(0, 0));
             var binary = File.ReadAllBytes("dist/LightPress.exe");
-            Expect(File.ReadAllText("VERSION").Trim() == Updater.Current.ToString() &&
-                System.Diagnostics.FileVersionInfo.GetVersionInfo("dist/LightPress.exe").ProductVersion == Updater.Current.ToString(),
-                "release version matches VERSION, UI and executable properties");
+            var info = System.Diagnostics.FileVersionInfo.GetVersionInfo("dist/LightPress.exe");
+            Expect(File.ReadAllText("build/app.manifest").Contains("version=\"" + Updater.Current + ".0\"") &&
+                info.FileVersion == Updater.Current + ".0" && info.ProductVersion == Updater.ProductVersion &&
+                (info.ProductVersion == Updater.Current.ToString() || info.ProductVersion == Updater.Current + "-dev"),
+                "manifest, file version, product version and UI agree");
             byte[] archive;
             using (var data = new MemoryStream())
             {
@@ -109,7 +111,8 @@ namespace LightPress
             {
                 var original = File.ReadAllBytes("build/Tests.exe");
                 File.WriteAllBytes(target, original);
-                RejectUpdate(() => UpdatePackage.Replace(binary, new Version("0.0.0"), target, p => { }),
+                var wrongVersion = new Version(Updater.Current.Major == 0 ? 1 : 0, 0, 0);
+                RejectUpdate(() => UpdatePackage.Replace(binary, wrongVersion, target, p => { }),
                     "reject signed binary with wrong internal version");
                 bool attempted = false;
                 try

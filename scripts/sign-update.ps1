@@ -1,6 +1,8 @@
+param([Parameter(Mandatory)][string]$Tag)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$version = (Get-Content -LiteralPath "$root\VERSION" -Raw).Trim()
+. "$PSScriptRoot\version.ps1"
+$version = Get-LightPressVersion $Tag
 $out = "$root\dist\release\v$version"
 $asset = "LightPress-v$version-windows-x64.zip"
 if (!$env:LIGHTPRESS_UPDATE_PUBLIC_KEY -or !$env:LIGHTPRESS_UPDATE_PRIVATE_KEY) {
@@ -21,7 +23,11 @@ try {
     finally { $reader.Dispose() }
 } finally { $zip.Dispose() }
 if ($client.GetName().Name -cne 'LightPress' -or $client.GetName().Version.ToString() -cne "$version.0") {
-    throw 'Packaged executable does not match VERSION.'
+    throw 'Packaged executable does not match the release tag.'
+}
+$product = $client.GetCustomAttributesData() | Where-Object { $_.AttributeType.Name -eq 'AssemblyInformationalVersionAttribute' }
+if ($product.ConstructorArguments.Value -cne $version) {
+    throw 'Packaged product version does not match the release tag.'
 }
 $embedded = $client.GetManifestResourceStream('update.pub')
 if (!$embedded) { throw 'Packaged executable has no update public key.' }

@@ -6,33 +6,55 @@ on:
     branches: [main]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      preview_tag:
+        description: '可选：模拟下一版标签（如 v1.7.2），只生成测试包和更新说明，不发布'
+        type: string
+        required: false
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
-  group: lightpress-${{ github.workflow }}-${{ github.ref }}
+  group: lightpress-${{ github.workflow }}-${{ github.ref_type == 'tag' && 'tags' || github.ref }}
   cancel-in-progress: false
 
 env:
+  LIGHTPRESS_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || inputs.preview_tag || '' }}
   LIGHTPRESS_UPDATE_PUBLIC_KEY: ${{ github.repository == 'chess99/LightPress' && vars.LIGHTPRESS_UPDATE_PUBLIC_KEY || '' }}
 
 jobs:
   build:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Test release automation
+        shell: pwsh
+        run: .\tests\ReleaseTests.ps1
+      - name: Generate release notes and collect merged PR authors
+        if: env.LIGHTPRESS_TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . .\.github\scripts\release-notes.ps1
+          New-LightPressReleaseNotes -Tag $env:LIGHTPRESS_TAG -Repository $env:GITHUB_REPOSITORY -OutputPath release-notes.md
+          Get-Content -Raw -Encoding utf8 release-notes.md | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8
       - name: Build, test and package Windows x64
         shell: powershell
         run: |
-          if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            .\scripts\build.ps1 -Test -Package -Tag $env:GITHUB_REF_NAME
+          if ($env:LIGHTPRESS_TAG) {
+            .\scripts\build.ps1 -Test -Package -Tag $env:LIGHTPRESS_TAG
+            Copy-Item -LiteralPath release-notes.md -Destination dist\release
           } else {
             .\scripts\build.ps1 -Test -Package
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: LightPress-windows-x64
           path: dist/release/
@@ -46,11 +68,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: LightPress-windows-x64
           path: dist/release
@@ -59,21 +80,14 @@ jobs:
         shell: powershell
         env:
           LIGHTPRESS_UPDATE_PRIVATE_KEY: ${{ secrets.LIGHTPRESS_UPDATE_PRIVATE_KEY }}
-        run: .\scripts\sign-update.ps1
+        run: .\scripts\sign-update.ps1 -Tag $env:GITHUB_REF_NAME
       - name: Publish GitHub Release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $notes = "docs/releases/$tag.md"
-          if (!(Test-Path -LiteralPath $notes -PathType Leaf)) {
-            $notes = 'release-notes.md'
-            $previous = git tag --merged HEAD^ --sort=-version:refname --list 'v*' |
-              Where-Object { $_ -cmatch '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
-            $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
-            git log $range --no-merges --max-count=30 --format='- %s' | Set-Content $notes -Encoding utf8
-          }
+          $notes = 'dist/release/release-notes.md'
           $files = @("dist/release/$tag/LightPress-$tag-windows-x64.zip", "dist/release/$tag/LightPress-$tag-windows-x64.zip.sha256")
           if ($env:LIGHTPRESS_UPDATE_PUBLIC_KEY) { $files += "dist/release/$tag/latest.json" }
           gh release create $tag @files --verify-tag --title "轻压 $tag" --notes-file $notes

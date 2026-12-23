@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Net.Http;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -98,6 +99,9 @@ namespace LightPress
         const string Latest = "https://api.github.com/repos/" + Repository + "/releases/latest";
         internal const string Releases = "https://github.com/" + Repository + "/releases";
         internal static readonly Version Current = new Version(typeof(Updater).Assembly.GetName().Version.ToString(3));
+        internal static readonly string ProductVersion = typeof(Updater).Assembly
+            .GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
+        internal static string DisplayVersion { get { return ProductVersion == "0.0.0-dev" ? "开发版" : "v" + ProductVersion; } }
         internal static readonly byte[] PublicKey = LoadKey();
 
         static byte[] LoadKey()

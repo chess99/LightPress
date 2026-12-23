@@ -150,7 +150,7 @@ $env:LIGHTPRESS_FFMPEG_DIR = 'D:\Programs\ffmpeg\bin'
 .\scripts\build.ps1 -Test -Package
 ~~~
 
-加上 `-Package` 会在 `dist\release\v版本号` 下生成免安装包和 SHA-256 校验文件。版本由 [VERSION](VERSION) 指定。GitHub Actions 的触发条件、签名密钥和发布步骤见[发布与更新](docs/releases.md)。
+加上 `-Package` 会在 `dist\release\v版本号` 下生成免安装包和 SHA-256 校验文件。正式版号取自 Git 标签。推送新的 `vX.Y.Z` 标签后，GitHub Actions 自动测试、打包、签名、生成中文更新说明并发布。详见[发布与更新](docs/releases.md)。
 
 测试在 `build` 下创建临时样本，包含 8,000 个文件的逐路径比对、超长路径、重叠目录、隐藏目录、动态筛选、原件保护、回滚和窗口渲染。界面样张写入 `artifacts`。硬件不可用时跳过相关视频集成测试。若要强制验证 NVENC，可使用以下命令。
 

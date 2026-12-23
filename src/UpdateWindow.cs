@@ -19,7 +19,7 @@ namespace LightPress
 
         void SetupUpdates()
         {
-            Text("CurrentVersion").Text = "v" + Updater.Current;
+            Text("CurrentVersion").Text = Updater.DisplayVersion;
             Btn("VersionButton").Click += (s, e) => ShowUpdates(Window);
         }
 
@@ -83,7 +83,7 @@ namespace LightPress
             dialog.Width = Math.Min(478, SystemParameters.WorkArea.Width);
             dialog.SizeToContent = SizeToContent.Height;
             UpdateControl<Image>("AppIcon").Source = Find<Image>("Logo").Source;
-            UpdateControl<TextBlock>("Installed").Text = "当前版本  v" + Updater.Current;
+            UpdateControl<TextBlock>("Installed").Text = "当前版本  " + Updater.DisplayVersion;
             var auto = UpdateControl<CheckBox>("AutoCheck");
             auto.IsChecked = updates.Automatic;
             auto.Click += (s, e) => { updates.Automatic = auto.IsChecked == true; updates.Save(); };
