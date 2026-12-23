@@ -739,7 +739,7 @@
 
       <Grid x:Name="OptionsLayer" Grid.Row="1" Background="#6209101B" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
         <Border x:Name="Advanced" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
-                Margin="14" Width="490" MaxHeight="570" VerticalAlignment="Center" CornerRadius="14" Padding="22,16,22,18" Visibility="Collapsed">
+                Margin="14" Width="530" MaxHeight="620" VerticalAlignment="Center" CornerRadius="14" Padding="22,16,22,18" Visibility="Collapsed">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel>
@@ -797,22 +797,32 @@
                     <TextBlock x:Name="QualityNumber" DockPanel.Dock="Right" FontWeight="Bold"/>
                     <TextBlock Text="JPG / WebP 质量"/>
                   </DockPanel>
-                  <Slider x:Name="QualityInput" Minimum="1" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,7,0,12"/>
+                  <Slider x:Name="QualityInput" Minimum="1" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,5,0,10"/>
                   <TextBlock Text="图片格式" FontWeight="Bold"/>
-                  <UniformGrid Columns="3" Margin="0,4,0,8">
-                    <RadioButton GroupName="Output" x:Name="OutJPG" Content="JPG" IsChecked="True"/>
-                    <RadioButton GroupName="Output" x:Name="OutPNG" Content="PNG"/>
-                    <RadioButton GroupName="Output" x:Name="OutTIF" Content="TIF"/>
-                    <RadioButton GroupName="Output" x:Name="OutWEBP" Content="WebP"/>
-                    <RadioButton GroupName="Output" x:Name="OutOriginal" Content="原格式"/>
-                  </UniformGrid>
+                  <Border Background="{DynamicResource SubtleBg}" CornerRadius="7" Padding="3" Margin="0,6,0,12">
+                    <UniformGrid Rows="1">
+                      <RadioButton GroupName="Output" x:Name="OutJPG" Content="JPG" IsChecked="True"/>
+                      <RadioButton GroupName="Output" x:Name="OutPNG" Content="PNG"/>
+                      <RadioButton GroupName="Output" x:Name="OutTIF" Content="TIF"/>
+                      <RadioButton GroupName="Output" x:Name="OutWEBP" Content="WebP"/>
+                      <RadioButton GroupName="Output" x:Name="OutOriginal" Content="原格式"/>
+                    </UniformGrid>
+                  </Border>
                   <DockPanel Margin="0,0,0,8">
-                    <TextBox DockPanel.Dock="Right" x:Name="LongEdge" Width="84" MaxLength="5" Text="0"/>
-                    <TextBlock VerticalAlignment="Center" Text="长边 px · 0 保持原图"/>
+                    <TextBox DockPanel.Dock="Right" x:Name="LongEdge" Width="90" MaxLength="5" Text="0" AutomationProperties.Name="长边上限（像素）"/>
+                    <TextBlock VerticalAlignment="Center" Text="长边上限（px）" FontWeight="SemiBold"/>
+                    <TextBlock VerticalAlignment="Center" Text="0 保持原尺寸" Margin="10,0,0,0" FontSize="12" Foreground="{DynamicResource Sub}"/>
                   </DockPanel>
                   <TextBlock Text="长边超限时等比缩小。转换后的副本可能比原件大。" Foreground="{DynamicResource Sub}" FontSize="12" TextWrapping="Wrap"/>
+                  <Border Style="{StaticResource Divider}" Margin="0,13,0,9"/>
+                  <DockPanel>
+                    <Button x:Name="RefreshMagick" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="重新检测" FontSize="12" Height="27" Padding="6,0" ToolTip="检测本机安装并验证版本"/>
+                    <Button x:Name="ChooseMagick" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="选择目录" FontSize="12" Height="27" Padding="6,0" ToolTip="选择含 magick.exe 的目录"/>
+                    <TextBlock Text="高级图片选项" VerticalAlignment="Center" FontWeight="Bold"/>
+                    <TextBlock x:Name="MagickStatus" Margin="10,0,0,0" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                  </DockPanel>
+                  <TextBlock x:Name="PolicyHint" TextWrapping="Wrap" Margin="0,2,0,6" LineHeight="18" FontSize="12" Foreground="{DynamicResource Sub}"/>
                   <StackPanel x:Name="PhotoPolicy">
-                    <Border Style="{StaticResource Divider}" Margin="0,10"/>
                     <DockPanel Margin="0,4">
                       <TextBlock Width="172" VerticalAlignment="Center" Text="元数据"/>
                       <UniformGrid Rows="1">
@@ -841,14 +851,15 @@
                         <RadioButton GroupName="Progressive" x:Name="ProgressiveOff" Content="关闭"/>
                       </UniformGrid>
                     </DockPanel>
-                    <TextBlock Text="色彩空间" FontWeight="Bold" Margin="0,8,0,5"/>
-                    <UniformGrid Rows="1">
-                      <RadioButton GroupName="Space" x:Name="OriginalSpace" Content="原始" IsChecked="True"/>
-                      <RadioButton GroupName="Space" x:Name="CMYKSpace" Content="CMYK"/>
-                      <RadioButton GroupName="Space" x:Name="SrgbSpace" Content="sRGB"/>
-                    </UniformGrid>
+                    <DockPanel Margin="0,4">
+                      <TextBlock Text="色彩空间" Width="172" VerticalAlignment="Center"/>
+                      <UniformGrid Rows="1">
+                        <RadioButton GroupName="Space" x:Name="OriginalSpace" Content="原始" IsChecked="True"/>
+                        <RadioButton GroupName="Space" x:Name="CMYKSpace" Content="CMYK"/>
+                        <RadioButton GroupName="Space" x:Name="SrgbSpace" Content="sRGB"/>
+                      </UniformGrid>
+                    </DockPanel>
                   </StackPanel>
-                  <TextBlock x:Name="PolicyHint" TextWrapping="Wrap" Margin="0,7,0,0" FontSize="11" Foreground="{DynamicResource Sub}"/>
                 </StackPanel>
                 <StackPanel x:Name="EngineSettings" Visibility="Collapsed">
                   <Border Style="{StaticResource Divider}" Margin="0" Visibility="Collapsed"/>

@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 
 namespace LightPress
 {
@@ -17,6 +19,9 @@ namespace LightPress
         bool OptionsOpen { get { return Find<Border>("Advanced").Visibility == Visibility.Visible; } }
         int photoEdge;
         ImagePolicy policy = ImagePolicy.Defaults();
+        ImageMagick imageTool;
+        CancellationTokenSource imageProbe;
+        bool rememberTool;
 
         void ShowPolicy(ImagePolicy value)
         {
@@ -25,10 +30,74 @@ namespace LightPress
             Find<RadioButton>(value.Dates ? "DatesOn" : "DatesOff").IsChecked = true;
             Find<RadioButton>(value.Progressive ? "ProgressiveOn" : "ProgressiveOff").IsChecked = true;
             Find<RadioButton>(value.Space == "sRGB" ? "SrgbSpace" : value.Space + "Space").IsChecked = true;
-            Show("PhotoPolicy", ImagePolicy.Tool != null);
-            Text("PolicyHint").Text = ImagePolicy.Tool == null ?
-                "使用系统编码。JPG 透明区域填白，覆盖时跳过透明图。元数据与色彩管理等选项需要 ImageMagick 7。" :
-                "JPG 不支持透明，删除时填白。渐进仅用于 JPG、PNG。CMYK 仅用于 JPG、TIF。";
+            PaintTool();
+        }
+
+        void PaintTool(string message = null, bool success = false)
+        {
+            bool ready = imageTool != null, checking = imageProbe != null;
+            SetEnabled("PhotoPolicy", ready && !checking);
+            Find<StackPanel>("PhotoPolicy").Opacity = ready && !checking ? 1 : .52;
+            SetEnabled("ChooseMagick", !checking);
+            SetEnabled("RefreshMagick", !checking);
+            SetEnabled("Apply", !checking && !probing);
+            Btn("ChooseMagick").Content = ready ? "更换目录" : "选择目录";
+            var status = Text("MagickStatus");
+            status.Text = checking ? "正在检测…" : ready ? "ImageMagick " + imageTool.Version + " · 就绪" : "未检测到 ImageMagick 7";
+            status.ToolTip = ready ? imageTool.Executable : "请选择包含 magick.exe 的安装目录";
+            status.SetResourceReference(TextBlock.ForegroundProperty, checking ? "Sub" : ready ? "SaveText" : "WarnText");
+            var hint = Text("PolicyHint");
+            hint.SetResourceReference(TextBlock.ForegroundProperty, message == null ? "Sub" : success ? "SaveText" : "WarnText");
+            hint.Text = message ?? (ready ?
+                "元数据可能含定位信息。JPG 不支持透明，CMYK 仅用于 JPG 和 TIF。" :
+                "基础压缩可用。安装后重新检测，或选择包含 magick.exe 的目录。");
+        }
+
+        internal async Task CheckImageTool(string folder = null)
+        {
+            if (!OptionsOpen || imageProbe != null || Busy) return;
+            var request = imageProbe = new CancellationTokenSource();
+            string directory = folder ?? (rememberTool ? imageTool.DirectoryName : null);
+            PaintTool();
+            string message = null;
+            bool success = false;
+            try
+            {
+                var found = await Task.Run(() => {
+                    var tool = directory == null ? ImageMagick.Find() : ImageMagick.FromDirectory(directory);
+                    if (tool != null) tool.Verify(request.Token);
+                    return tool;
+                });
+                if (request != imageProbe) return;
+                if (found == null && folder != null)
+                {
+                    message = "所选目录中没有可用的 ImageMagick 7，请选择包含 magick.exe 的目录。";
+                    return;
+                }
+                bool reset = (found == null) != (imageTool == null);
+                imageTool = found;
+                rememberTool = found != null && (folder != null || rememberTool);
+                if (reset) ShowPolicy(ImagePolicy.Defaults(found != null));
+                success = found != null;
+                if (success) message = rememberTool ? "检测通过。点击「应用设置」后将记住此目录。" : "检测通过，高级图片选项可用。";
+            }
+            catch (OperationCanceledException) { message = "检测超时，请确认所选程序可以运行。"; }
+            catch (Exception) { message = "ImageMagick 未能正常运行，请检查安装目录。"; }
+            finally
+            {
+                if (request == imageProbe)
+                {
+                    imageProbe = null;
+                    if (!success && folder == null && imageTool != null)
+                    {
+                        imageTool = null;
+                        rememberTool = false;
+                        ShowPolicy(ImagePolicy.Defaults(false));
+                    }
+                    PaintTool(message, success);
+                }
+                request.Dispose();
+            }
         }
 
         void SelectOptionTab(string tab)
@@ -63,7 +132,7 @@ namespace LightPress
             if (view != null) PaintSelection();
             Text("GpuText").Text = "检测编码器";
             try { SetGpu(await Task.Run(() => encoder.Detect())); }
-            finally { probing = false; Btn("Apply").IsEnabled = true; if (view != null && !scanning) PaintSelection(); }
+            finally { probing = false; Btn("Apply").IsEnabled = imageProbe == null; if (view != null && !scanning) PaintSelection(); }
         }
 
         void LoadOptions(int quality, string codec, int cq, int preset)
@@ -89,7 +158,14 @@ namespace LightPress
             Show("OptionsLayer", open);
             SetEnabled("Workspace", !open);
             Show("Advanced", open);
-            if (!open) { Btn("Options").Focus(); return; }
+            if (!open)
+            {
+                if (imageProbe != null) { imageProbe.Cancel(); imageProbe = null; }
+                Btn("Options").Focus();
+                return;
+            }
+            imageTool = ImagePolicy.Installation;
+            rememberTool = false;
             ShowPolicy(policy);
             SetLimits(outputFormat, photoEdge, encoder.Cpu, encoder.FrameLimit, encoder.HeightLimit);
             LoadOptions(Quality, encoder.Codec, encoder.Cq, encoder.Preset);
@@ -100,7 +176,7 @@ namespace LightPress
 
         internal async Task ApplyOptions()
         {
-            if (Busy || probing || !OptionsOpen) return;
+            if (Busy || probing || imageProbe != null || !OptionsOpen) return;
             int edge;
             if (!int.TryParse(Find<TextBox>("LongEdge").Text, out edge) || edge < 0 || edge > 65535)
             {
@@ -117,7 +193,16 @@ namespace LightPress
                 Notice("PNG 和 WebP 不支持 CMYK，请选择原始色彩空间或 sRGB。");
                 return;
             }
-            if (outputFormat != format || edge != photoEdge || !policy.Same(next))
+            if (rememberTool && imageTool != null)
+            {
+                try { imageTool.Remember(); }
+                catch (Exception ex) { Notice("无法保存 ImageMagick 目录。\n" + ex.Message); return; }
+            }
+            bool changedTool = !string.Equals(imageTool == null ? null : imageTool.Executable,
+                ImagePolicy.Tool, StringComparison.OrdinalIgnoreCase) ||
+                (imageTool != null && imageTool.Version != ImagePolicy.Installation.Version);
+            ImagePolicy.Installation = imageTool;
+            if (changedTool || outputFormat != format || edge != photoEdge || !policy.Same(next))
             {
                 trialCache.Clear();
                 policy = next;
@@ -175,6 +260,15 @@ namespace LightPress
         {
             SetupRecommendations();
             FollowSystem();
+            Btn("RefreshMagick").Click += async (s,e) => await CheckImageTool();
+            Btn("ChooseMagick").Click += async (s,e) => {
+                try
+                {
+                    string folder = FolderPicker.Pick(new WindowInteropHelper(Window).Handle, "选择含 magick.exe 的 ImageMagick 7 目录");
+                    if (folder != null) await CheckImageTool(folder);
+                }
+                catch (Exception ex) { Notice(ex.Message); }
+            };
             foreach (var name in new[] { "OutJPG", "OutPNG", "OutTIF", "OutWEBP", "OutOriginal" })
                 Find<RadioButton>(name).Checked += (s,e) => {
                     bool quality = !On("OutPNG") && !On("OutTIF");
@@ -196,7 +290,7 @@ namespace LightPress
                     ShowRecommendations(RecommendationSettings.Default);
                     return;
                 }
-                ShowPolicy(ImagePolicy.Defaults());
+                ShowPolicy(ImagePolicy.Defaults(imageTool != null));
                 SetLimits("JPG", 0, false, 0, 0);
                 LoadOptions(95, "hevc", 21, 4);
             };

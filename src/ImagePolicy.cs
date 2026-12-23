@@ -11,16 +11,8 @@ namespace LightPress
     {
         internal readonly bool Metadata, Alpha, Dates, Progressive;
         internal readonly string Space;
-        internal static readonly string Tool = Locate();
-
-        static string Locate()
-        {
-            var dir = Environment.GetEnvironmentVariable("LIGHTPRESS_MAGICK_DIR");
-            if (String.IsNullOrWhiteSpace(dir)) dir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ImageMagick");
-            if (!Path.IsPathRooted(dir)) return null;
-            string path = Path.Combine(dir, "magick.exe");
-            return File.Exists(path) ? path : null;
-        }
+        internal static ImageMagick Installation = ImageMagick.Find();
+        internal static string Tool { get { return Installation == null ? null : Installation.Executable; } }
 
         internal ImagePolicy(bool metadata, bool alpha, bool dates, bool progressive, string space)
         {
@@ -39,7 +31,12 @@ namespace LightPress
 
         internal static ImagePolicy Defaults()
         {
-            return new ImagePolicy(Tool != null, true, true, Tool != null, "Original");
+            return Defaults(Installation != null);
+        }
+
+        internal static ImagePolicy Defaults(bool available)
+        {
+            return new ImagePolicy(available, true, true, available, "Original");
         }
 
         static string Coder(string ext)

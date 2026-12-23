@@ -17,6 +17,7 @@ namespace LightPress
 
         static void TestMergedWorkspace()
         {
+            TestImageToolOptions();
             var ui = new MainWindow();
             ui.AddRoot(@"E:\", true, "312 GB");
             ui.SetGpu(true);
@@ -92,6 +93,45 @@ namespace LightPress
             var boundary = new Media(Path.Combine(work, "boundary.jpg"), false, 1000, DateTime.UtcNow);
             boundary.Update(State.Recommended, "trial", 900);
             Expect(boundary.Priority == 2, "exact ten percent savings receives the correct grade");
+        }
+
+        static void TestImageToolOptions()
+        {
+            var installed = ImagePolicy.Installation;
+            try
+            {
+                ImagePolicy.Installation = null;
+                var window = new MainWindow();
+                var options = window.Find<Button>("Options");
+                var panel = window.Find<StackPanel>("PhotoPolicy");
+                options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Expect(panel.Visibility == Visibility.Visible && !panel.IsEnabled &&
+                    window.Find<Slider>("QualityInput").IsEnabled && window.Find<Button>("ChooseMagick").IsEnabled &&
+                    window.Find<Button>("RefreshMagick").IsEnabled, "missing ImageMagick leaves disabled advanced options visible");
+                Shot(window, "magick-unavailable", 1270, 805);
+                Expect(window.Find<ScrollViewer>("OptionScroll").ScrollableHeight < 1,
+                    "five advanced options fit at the default window size");
+                Wait(window.CheckImageTool(work));
+                Expect(!panel.IsEnabled && window.Find<TextBlock>("PolicyHint").Text.Contains("magick.exe"),
+                    "invalid tool directory has an actionable error");
+                if (installed == null) return;
+                Wait(window.CheckImageTool(installed.DirectoryName));
+                Expect(panel.IsEnabled && window.Find<TextBlock>("MagickStatus").Text.Contains(installed.Version) &&
+                    ImagePolicy.Installation == null, "working ImageMagick enables options without changing the active tool");
+                window.Find<Button>("CancelOptions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Expect(ImagePolicy.Installation == null, "cancel discards ImageMagick selection");
+                options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Wait(window.CheckImageTool());
+                Wait(window.ApplyOptions());
+                Expect(ImagePolicy.Tool == installed.Executable, "detect and apply ImageMagick without restarting");
+                options.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.ApplyTheme(true, false);
+                Shot(window, "magick-ready-dark", 1270, 805);
+                window.ApplyTheme(false, false);
+                Expect(panel.IsEnabled && window.Find<ScrollViewer>("OptionScroll").ScrollableHeight < 1,
+                    "installed ImageMagick options fit at the default window size");
+            }
+            finally { ImagePolicy.Installation = installed; }
         }
     }
 }
