@@ -115,31 +115,65 @@
 
         <!-- Left Control Sidebar -->
         <Border Style="{StaticResource Card}">
-          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="0,2">
-            <StackPanel x:Name="Settings" Margin="16,12,16,14">
-              <DockPanel>
+          <Grid x:Name="Sidebar" Margin="16,12,16,12">
+            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+            <StackPanel x:Name="Settings">
+              <DockPanel Height="26">
                 <Button x:Name="AddFolder" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="26" Padding="6,0" Margin="0,0,-4,0">
                   <StackPanel Orientation="Horizontal">
                     <Path Data="M0 3 Q0 1 2 1 H5.5 L7.5 3 H13.5 Q15.5 3 15.5 5 V11.5 Q15.5 13.5 13.5 13.5 H2 Q0 13.5 0 11.5 Z M5.2 8 H10.2 M7.7 5.5 V10.5" StrokeThickness="1.35"/>
                     <TextBlock Text="添加文件夹" Margin="5,0,0,0" FontSize="12"/>
                   </StackPanel>
                 </Button>
-                <TextBlock Style="{StaticResource Heading}" Text="扫描范围"/>
+                <Button x:Name="ClearScope" DockPanel.Dock="Right" Visibility="Collapsed" Content="全部取消" FontSize="12"
+                        Style="{StaticResource Flat}" Height="26" Foreground="{DynamicResource Sub}" ToolTip="取消全部目录勾选，不移除文件夹"/>
+                <TextBlock x:Name="ScopeTitle" Style="{StaticResource Heading}" Text="扫描范围"/>
               </DockPanel>
-              <ScrollViewer MaxHeight="160" Margin="0,7,0,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                <StackPanel x:Name="Roots"/>
-              </ScrollViewer>
-              <Button x:Name="ExcludeFolders" Style="{StaticResource Flat}" Height="26" Margin="-5,3,-4,0" HorizontalAlignment="Left"
-                      Foreground="{DynamicResource Sub}" ToolTip="添加、恢复或长期保存要跳过的目录">
-                <StackPanel Orientation="Horizontal">
-                  <Path Data="M1 3.5 Q1 1.5 3 1.5 H5.5 L7.5 3.5 H13.5 Q15.5 3.5 15.5 5.5 V12 Q15.5 14 13.5 14 H3 Q1 14 1 12 Z M5.5 8.8 H11" StrokeThickness="1.35"/>
-                  <TextBlock x:Name="ExcludeLabel" Text="排除目录" Margin="7,0,0,0" FontSize="12"/>
-                  <Path Data="M1 1 L4.5 4.5 L1 8" Margin="8,0,0,0" StrokeThickness="1.25"/>
-                </StackPanel>
-              </Button>
+              <Grid x:Name="ScopeViewport" Height="62" Margin="0,6,0,0">
+                <ScrollViewer x:Name="RootScroll" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" Focusable="False">
+                  <StackPanel x:Name="Roots"/>
+                </ScrollViewer>
+                <ScrollViewer x:Name="SelectedScroll" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto" Focusable="False">
+                  <StackPanel x:Name="SelectedRoots"/>
+                </ScrollViewer>
+              </Grid>
+              <DockPanel Margin="-4,5,-4,0" Height="27">
+                <Button x:Name="ExcludeFolders" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="26" Padding="5,0"
+                        Foreground="{DynamicResource Sub}" ToolTip="添加、恢复或长期保存要跳过的目录">
+                  <StackPanel Orientation="Horizontal">
+                    <Path Data="M1 3.5 Q1 1.5 3 1.5 H5.5 L7.5 3.5 H13.5 Q15.5 3.5 15.5 5.5 V12 Q15.5 14 13.5 14 H3 Q1 14 1 12 Z M5.5 8.8 H11" StrokeThickness="1.35"/>
+                    <TextBlock x:Name="ExcludeLabel" Text="排除目录" Margin="6,0,0,0" FontSize="12"/>
+                  </StackPanel>
+                </Button>
+                <Button x:Name="ShowScope" HorizontalAlignment="Left" Padding="6,0" Style="{StaticResource Flat}"
+                        ToolTip="查看已选目录" AutomationProperties.Name="查看已选目录" Height="26">
+                  <StackPanel Orientation="Horizontal">
+                    <Path x:Name="ScopeIcon" Data="M1 3 L3 5 L6 1 M9 3 H15 M1 11 L3 13 L6 9 M9 11 H15" StrokeThickness="1.4"/>
+                    <TextBlock x:Name="ScopeCount" Margin="6,0,0,0" FontSize="12" FontWeight="SemiBold" Text="已选 0 项"/>
+                    <Path x:Name="ScopeArrow" Data="M1 1 L4.5 4.5 L1 8" Margin="6,0,0,0" StrokeThickness="1.25"/>
+                  </StackPanel>
+                </Button>
+              </DockPanel>
+              <Thumb x:Name="ScopeGrip" Height="21" Cursor="SizeNS" Focusable="True" IsTabStop="True"
+                     AutomationProperties.Name="调整扫描范围高度" ToolTip="上下拖动调整目录高度，双击恢复自动高度">
+                <Thumb.Template>
+                  <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                      <Border Height="1" Background="{DynamicResource Line}"/>
+                      <Border Width="46" Height="8" Background="{DynamicResource CardBg}"/>
+                      <Border x:Name="Grip" Height="4" Width="36" CornerRadius="2" Background="{DynamicResource ScrollThumbHover}"/>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Accent}"/></Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Accent}"/></Trigger>
+                      <Trigger Property="IsDragging" Value="True"><Setter TargetName="Grip" Property="Background" Value="{DynamicResource Accent}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
 
-              <Border Style="{StaticResource Divider}" Margin="0,9,0,12"/>
-
+              <StackPanel x:Name="SizeFilters">
               <TextBlock Style="{StaticResource Heading}" Text="最小文件大小" ToolTip="调整后立即筛选，无需重新扫描"/>
               <Grid Margin="0,10,0,0" Height="31">
                 <CheckBox x:Name="Photos" Content="图片" IsChecked="True" Padding="8,0"/>
@@ -161,6 +195,7 @@
                   </Grid>
                 </StackPanel>
               </Grid>
+              </StackPanel>
               <Button x:Name="Scan" Style="{StaticResource BrandCta}" Height="38" Margin="0,13,0,0">
                 <StackPanel Orientation="Horizontal">
                   <Path Data="M6 0 A6 6 0 1 0 6.01 0 M10.5 10.5 L14.5 14.5" StrokeThickness="1.8"/>
@@ -168,8 +203,9 @@
                 </StackPanel>
               </Button>
 
-              <Border Style="{StaticResource Divider}" Margin="0,12,0,9"/>
-
+              <Border Style="{StaticResource Divider}" Margin="0,12,0,8"/>
+            </StackPanel>
+            <ScrollViewer Grid.Row="1" x:Name="OptionsViewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
               <StackPanel x:Name="CompressionOptions">
                 <DockPanel>
                   <Button x:Name="Options" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="25" Content="更多设置  ›" Margin="0,0,-5,0"/>
@@ -201,8 +237,8 @@
                   </StackPanel>
                 </Border>
               </StackPanel>
-            </StackPanel>
-          </ScrollViewer>
+            </ScrollViewer>
+          </Grid>
         </Border>
 
         <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent" ResizeDirection="Columns"

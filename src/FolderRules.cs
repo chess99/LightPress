@@ -35,6 +35,7 @@ namespace LightPress
 
         void UpdateRulesLabel()
         {
+            SyncScope();
             Text("ExcludeLabel").Text = exclusions.Count == 0 ? "排除目录" : "排除目录  ·  " + exclusions.Count;
             Text("ExcludeLabel").SetResourceReference(TextBlock.ForegroundProperty, exclusions.Count > 0 ? "Accent" : "Sub");
         }

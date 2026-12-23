@@ -52,7 +52,6 @@ namespace LightPress
         readonly VideoEncoder encoder = new VideoEncoder();
         internal readonly TrialCache trialCache = new TrialCache();
         internal readonly ResultCache resultCache = new ResultCache();
-        readonly Dictionary<string, CheckBox> roots = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         readonly DataGrid table;
         readonly CheckBox allCheck;
         readonly PropertyChangedEventHandler selectionChanged;
@@ -205,6 +204,7 @@ namespace LightPress
                 resultCache.Save();
             };
             SetupRules();
+            SetupScope();
             SetupWorkspace();
             Btn("PhotoPause").Click += (s,e) => PauseRead(false);
             Btn("VideoPause").Click += (s,e) => PauseRead(true);
@@ -212,7 +212,8 @@ namespace LightPress
             Btn("VideoStop").Click += (s,e) => StopRead(true);
             Btn("ClearSelection").Click += (s,e) => ClearSelection();
             Btn("Help").Click += (s, e) => ShowText("轻压 1.6   ·   使用说明",
-                "扫描\n展开磁盘勾选目录或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
+                "扫描范围\n勾选目录会包含子目录。上级的横杠表示只选了部分子目录。点「已选」核对完整路径，再点路径定位。拖动目录下方的分隔条可调整高度，双击恢复自动高度。\n\n" +
+                "筛选\n调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
                 "缩略图与分辨率\n可见文件会自动读取原件尺寸。视频用本机 FFmpeg 抽帧。点眼睛可关闭自动缩略图，点分辨率表头可补读当前列表并按像素数排序。\n\n" +
                 "预览和排除\n单击文件行快速预览，双击用默认应用打开。单击缩略图或按 Enter 查看图片或视频帧。方向键切换，滚轮缩放，空格勾选。右键可复制路径或排除所在目录。长期规则在「排除目录」中管理。\n\n" +
                 "后台任务\n图片初筛与读取码率可以同时运行，目标以启动时为准。可分别暂停或停止，切换筛选不会改变任务范围。写入文件时会暂停后台读取。\n\n" +
@@ -442,20 +443,6 @@ namespace LightPress
             if (scanning || saving || !Window.IsVisible) return;
             if (valid.Length == 0) { Notice("没有可访问的文件夹。请检查路径或网络连接。"); return; }
             AddFolders(valid);
-        }
-
-        internal void AddFolders(string[] folders)
-        {
-            foreach (var entry in roots)
-                if (entry.Key.Length == 3) entry.Value.IsChecked = false;
-            foreach (string path in folders)
-            {
-                string key = path.Length == 3 ? path : path.TrimEnd('\\');
-                if (roots.ContainsKey(key)) roots[key].IsChecked = true;
-                else AddRoot(key, true);
-            }
-            var list = Find<StackPanel>("Roots");
-            if (list.Children.Count > 0) ((FrameworkElement)list.Children[list.Children.Count - 1]).BringIntoView();
         }
 
     }

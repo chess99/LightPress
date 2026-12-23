@@ -235,7 +235,9 @@ namespace LightPress
             for (int i = 0; i < 100 && !expanded.Children.OfType<StackPanel>().Any(); i++) Wait(Task.Delay(20));
             var child = (DockPanel)expanded.Children.OfType<StackPanel>().Single().Children[0];
             child.Children.OfType<CheckBox>().Single().IsChecked = true;
-            Expect(header.Children.OfType<CheckBox>().Single().IsChecked == false, "tree child narrows whole drive");
+            Expect(header.Children.OfType<CheckBox>().Single().IsChecked == null &&
+                window.ScanPaths().SequenceEqual(new[] { Path.GetDirectoryName(image) }),
+                "tree child narrows whole drive and marks parent as partial");
             var wide = Directory.CreateDirectory(Path.Combine(work, "wide-tree")).FullName;
             for (int i = 0; i < 77; i++) Directory.CreateDirectory(Path.Combine(wide, "album-" + i));
             window.AddRoot(wide, false, "1 GB");
@@ -481,6 +483,7 @@ namespace LightPress
             Directory.CreateDirectory(work);
             try
             {
+                TestScopeTree();
                 TestMergedWorkspace();
                 TestPreviews();
                 TestVideoPreviews();

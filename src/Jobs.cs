@@ -17,6 +17,7 @@ namespace LightPress
     {
         long minPhoto, minVideo;
         ScanStats scanStats;
+        List<string> lastScanRoots;
 
         void ApplyLimits()
         {
@@ -58,7 +59,9 @@ namespace LightPress
         internal string ScanReport()
         {
             if (scanStats == null) return "";
-            return scanStats.Report(view.Count, counts.sizeMatches, excludedCount);
+            string report = scanStats.Report(view.Count, counts.sizeMatches, excludedCount);
+            if (lastScanRoots == null) return report;
+            return report + "\n\n本次扫描选择的目录  ·  " + lastScanRoots.Count + "\n" + string.Join("\n", lastScanRoots);
         }
 
         internal void SetResults(List<Media> results, bool stopped = false, ScanStats stats = null)
@@ -163,7 +166,9 @@ namespace LightPress
                 ClosePreview();
             }
             Interacted();
-            SetEnabled("Settings", !scan);
+            // Keep navigation and the selected-folders view available while scanning.
+            if (scan) SyncScope();
+            SetEnabled("SizeFilters", !scan);
             SetEnabled("UndoStrip", !write && !scan);
             SetEnabled("Scan", false);
             SetEnabled("CompressionOptions", false);
@@ -194,10 +199,12 @@ namespace LightPress
         {
             active.Dispose();
             active = null;
+            bool wasScanning = scanning;
             scanning = saving = false;
+            if (wasScanning) SyncScope();
             LockQueue(false);
             PauseForSave(false);
-            foreach (string control in new[] { "Settings", "UndoStrip", "Scan", "CompressionOptions", "ExcludeFolders", "FilterBar",
+            foreach (string control in new[] { "SizeFilters", "UndoStrip", "Scan", "CompressionOptions", "ExcludeFolders", "FilterBar",
                                                 "SearchPanel", "Table" }) SetEnabled(control, true);
             Show("Report", scanStats != null);
             Show("Progress", false);
@@ -249,7 +256,7 @@ namespace LightPress
         internal async Task Scan()
         {
             if (Busy) return;
-            var selected = roots.Where(entry => entry.Value.IsChecked == true).Select(entry => entry.Key).ToList();
+            var selected = ScanPaths();
             if (selected.Count == 0) { Notice("请勾选磁盘或添加文件夹。"); return; }
             try { minPhoto = Limit("Photos", "PhotoLimit"); minVideo = Limit("Movies", "VideoLimit"); }
             catch (ArgumentException ex) { Notice(ex.Message); return; }
@@ -259,6 +266,7 @@ namespace LightPress
                 "重新扫描", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             trialCache.Clear();
             var token = Begin("正在读取目录…", true);
+            lastScanRoots = selected;
             var rules = exclusions;
             scannedWith = rules;
             Show("Table", false);

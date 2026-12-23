@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -15,67 +16,158 @@ namespace LightPress
 {
     internal sealed partial class MainWindow
     {
-        static bool ContainsFolder(string parent, string child)
+        sealed class ScopeCheck : CheckBox
         {
-            return child.StartsWith(parent.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
-                && !child.Equals(parent, StringComparison.OrdinalIgnoreCase);
+            // Clicking a partial parent promotes the branch to a whole-folder scan.
+            protected override void OnToggle() { IsChecked = IsChecked != true; }
+        }
+
+        sealed class FolderNode
+        {
+            internal string Path, Free, Name;
+            internal FolderNode Parent;
+            internal int Depth;
+            internal StackPanel Row, Children;
+            internal TextBlock Label, Hint;
+            internal Button Toggle, Remove;
+            internal CheckBox Check;
+            internal bool Removed;
+
+            internal void Expand(bool open)
+            {
+                Children.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+                Label.Text = (open ? "▾   " : "▸   ") + Name;
+            }
+        }
+
+        readonly List<FolderNode> branches = new List<FolderNode>();
+        readonly ScanScope scope = new ScanScope();
+        bool syncingScope;
+
+        internal List<string> ScanPaths() { return scope.Snapshot(); }
+
+        void SyncScope()
+        {
+            syncingScope = true;
+            try { foreach (var node in branches) PaintNode(node); }
+            finally { syncingScope = false; }
+            UpdateScopeSummary();
+        }
+
+        void PaintNode(FolderNode node)
+        {
+            bool excluded = exclusions.Matches(node.Path);
+            bool direct = scope.Selected(node.Path);
+            int below = scope.Below(node.Path);
+            bool covered = !direct && !excluded && scope.Included(node.Path);
+            node.Check.IsEnabled = !scanning && (!excluded || direct);
+            if (node.Remove != null) node.Remove.IsEnabled = !scanning;
+            node.Check.IsChecked = below > 0 ? (bool?)null : direct;
+            string hint = excluded ? "已排除" : below > 0 ? "已选 " + below : covered ? "已包含" : node.Free;
+            node.Hint.Text = hint;
+            node.Hint.Visibility = string.IsNullOrEmpty(hint) ? Visibility.Collapsed : Visibility.Visible;
+            node.Hint.SetResourceReference(TextBlock.ForegroundProperty, excluded ? "WarnText" : below > 0 ? "Accent" : "Sub");
+            node.Hint.FontWeight = below > 0 ? FontWeights.SemiBold : FontWeights.Normal;
+            node.Toggle.SetResourceReference(Control.ForegroundProperty,
+                excluded ? "Muted" : (direct || below > 0 ? "Accent" : "Ink"));
+            node.Label.FontWeight = direct || below > 0 ? FontWeights.SemiBold : FontWeights.Normal;
+            string action = excluded ? "已排除，可在「排除目录」中移除规则" :
+                below > 0 ? "已选 " + below + " 个子目录，勾选此处改为扫描整个目录" :
+                covered ? "上级已包含此目录，勾选此处可缩小范围" :
+                direct ? "取消勾选" : "扫描此目录及其子目录";
+            node.Check.ToolTip = action + "\n" + node.Path;
+            node.Hint.ToolTip = node.Check.ToolTip;
+            System.Windows.Automation.AutomationProperties.SetHelpText(node.Check, action);
+        }
+
+        void RemoveBranch(FolderNode node)
+        {
+            foreach (var child in branches)
+                for (var p = child; p != null; p = p.Parent)
+                    if (p == node) { child.Removed = true; break; }
+            branches.RemoveAll(n => n.Removed);
+            Find<StackPanel>("Roots").Children.Remove(node.Row);
+            scope.RemoveWhere(path => String.Equals(path, node.Path, StringComparison.OrdinalIgnoreCase) ||
+                !branches.Any(n => String.Equals(n.Path, path, StringComparison.OrdinalIgnoreCase)));
+            SyncScope();
         }
 
         internal void AddRoot(string path, bool selected, string free = null, bool removable = false)
         {
-            AddBranch(Find<StackPanel>("Roots"), path, selected, free, true, removable);
+            string key = ExclusionSet.Normalize(path);
+            if (!branches.Any(x => String.Equals(x.Path, key, StringComparison.OrdinalIgnoreCase)))
+                AddBranch(null, key, free, removable);
+            if (selected) scope.Set(key, true);
+            SyncScope();
         }
 
-        void AddBranch(StackPanel host, string path, bool selected, string free, bool top, bool removable)
+        internal void AddFolders(string[] folders)
         {
-            if (roots.ContainsKey(path)) return;
-            var group = new StackPanel { Margin = new Thickness(top ? 0 : 15, 0, 0, 0) };
+            var paths = folders.Select(ExclusionSet.Normalize).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            var known = new HashSet<string>(branches.Select(b => b.Path), StringComparer.OrdinalIgnoreCase);
+            foreach (var path in paths)
+                if (known.Add(path)) AddBranch(null, path, null, false);
+            scope.AddBatch(paths);
+            SyncScope();
+            var last = paths.LastOrDefault(scope.Selected);
+            if (last != null) RevealFolder(last);
+        }
+
+        void AddBranch(FolderNode parent, string path, string free, bool removable)
+        {
+            bool top = parent == null;
+            var host = top ? Find<StackPanel>("Roots") : parent.Children;
+            int depth = top ? 0 : parent.Depth + 1;
+            var group = new StackPanel { Margin = new Thickness(depth > 0 && depth <= 6 ? 13 : 0, 0, 0, 0) };
             var header = new DockPanel { Height = 31 };
             var children = new StackPanel { Visibility = Visibility.Collapsed };
-            var check = new CheckBox { Width = 25, ToolTip = "扫描此目录及其子目录\n" + path };
+            var check = new ScopeCheck { Width = 24, Style = (Style)Window.FindResource(typeof(CheckBox)) };
             System.Windows.Automation.AutomationProperties.SetName(check, path);
-            roots.Add(path, check);
-            check.Checked += (s, e) => {
-                foreach (var other in roots)
-                    if (ContainsFolder(other.Key, path) || ContainsFolder(path, other.Key))
-                        other.Value.IsChecked = false;
-            };
-            check.IsChecked = selected;
+            var node = new FolderNode { Path = path, Check = check, Parent = parent, Depth = depth, Row = group, Children = children,
+                Free = free == null ? null : free + " 可用" };
+            branches.Add(node);
             header.Children.Add(check);
             if (top && free == null)
             {
                 var remove = new Button { Style = (Style)Window.FindResource("Flat"), Content = "×", Width = 24,
                     Padding = new Thickness(0), ToolTip = "移除文件夹" };
-                remove.Click += (s,e) => {
-                    foreach (var it in roots.Where(k => k.Value.IsDescendantOf(group)).ToArray()) roots.Remove(it.Key);
-                    roots.Remove(path);
-                    host.Children.Remove(group);
-                };
+                node.Remove = remove;
+                remove.Click += (s,e) => RemoveBranch(node);
                 DockPanel.SetDock(remove, Dock.Right);
                 header.Children.Add(remove);
             }
-            if (free != null)
-            {
-                var space = new TextBlock { Text = free + " 可用", FontSize = 11, VerticalAlignment = VerticalAlignment.Center };
-                space.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
-                DockPanel.SetDock(space, Dock.Right);
-                header.Children.Add(space);
-            }
+            node.Hint = new TextBlock { FontSize = 11, Margin = new Thickness(4,0,3,0), VerticalAlignment = VerticalAlignment.Center };
+            node.Hint.ToolTipOpening += (s,e) => {
+                if (scope.Below(node.Path) > 0) node.Hint.ToolTip = scope.Preview(node.Path);
+            };
+            DockPanel.SetDock(node.Hint, Dock.Right);
+            header.Children.Add(node.Hint);
             string name = free != null ? (removable ? "移动磁盘 " : "本地磁盘 ") + path.TrimEnd('\\') :
                 top ? path : Path.GetFileName(path);
             var label = new TextBlock { Text = "▸   " + name, TextTrimming = TextTrimming.CharacterEllipsis };
-            var toggle = new Button { Content = label, MinWidth = 64, ToolTip = "展开或收起\n" + path, Padding = new Thickness(0),
+            var toggle = new Button { Content = label, ToolTip = "展开或收起\n" + path, Padding = new Thickness(0),
                 Height = 29, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
-            toggle.SetResourceReference(Control.ForegroundProperty, "Ink");
+            node.Name = name;
+            node.Toggle = toggle;
+            node.Label = label;
+            PaintNode(node);
+            RoutedEventHandler changed = (s,e) => {
+                if (syncingScope || node.Removed) return;
+                scope.Set(path, check.IsChecked == true && !exclusions.Matches(path));
+                SyncScope();
+            };
+            check.Checked += changed;
+            check.Unchecked += changed;
             toggle.SizeChanged += (s,e) => label.Width = Math.Max(0, toggle.ActualWidth - 4);
+            toggle.GotKeyboardFocus += (s,e) => toggle.SetResourceReference(Control.BackgroundProperty, "AccentSoft");
+            toggle.LostKeyboardFocus += (s,e) => toggle.Background = Brushes.Transparent;
             header.Children.Add(toggle);
             group.Children.Add(header);
             group.Children.Add(children);
             host.Children.Add(group);
             toggle.Click += async (s,e) => {
                 bool open = children.Visibility != Visibility.Visible;
-                children.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-                label.Text = (open ? "▾   " : "▸   ") + name;
+                node.Expand(open);
                 if (!open || children.Children.Count > 0) return;
                 var status = new TextBlock { Text = "正在读取…", Margin = new Thickness(24,4,0,4), TextWrapping = TextWrapping.Wrap };
                 children.Children.Add(status);
@@ -84,8 +176,7 @@ namespace LightPress
                     var paths = await Task.Run(() => new DirectoryInfo(MediaPaths.Extended(path)).EnumerateDirectories()
                         .Where(p => (p.Attributes & Scanner.Unsafe) == 0)
                         .Select(p => MediaPaths.Plain(p.FullName)).OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase).ToArray());
-                    CheckBox current;
-                    if (!host.Children.Contains(group) || !roots.TryGetValue(path, out current) || current != check) return;
+                    if (node.Removed) return;
                     // A network share can have thousands of children. Keep the UI
                     // work per expansion bounded; scanning still visits the full tree.
                     int next = 0;
@@ -93,7 +184,7 @@ namespace LightPress
                     Action append = () => {
                         children.Children.Remove(more);
                         int limit = Math.Min(paths.Length, next + 64);
-                        while (next < limit) AddBranch(children, paths[next++], false, null, false, false);
+                        while (next < limit) AddBranch(node, paths[next++], null, false);
                         if (next < paths.Length)
                         {
                             more.Content = "显示更多目录  ·  余 " + (paths.Length - next).ToString("N0");
