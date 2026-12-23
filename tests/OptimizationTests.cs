@@ -343,11 +343,17 @@ namespace LightPress
             win.SetResults(list);
             var encField = typeof(MainWindow).GetField("encoder", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
             encField.SetValue(win, tools);
+            var table = win.Find<DataGrid>("Table");
+            win.InvokeTableSortingForTest(table.Columns.First(c => c.SortMemberPath == "Priority"));
+            var source = table.ItemsSource;
+            var order = table.Items.Cast<Media>().ToArray();
             Wait(win.Process(true));
             Expect(list.All(m => m.Status == State.Recommended), "3-video async pipeline Trial completes all 3 without null Row");
+            Expect(table.ItemsSource == source && order.SequenceEqual(table.Items.Cast<Media>()),
+                "stable priority order after video encoding and bitrate regrouping");
             foreach (var m in list) m.Chosen = true;
             Wait(win.Process(false));
-            Expect(list.All(m => m.Status == State.Saved && File.Exists(m.Output)),
+            Expect(table.ItemsSource == source && list.All(m => m.Status == State.Saved && File.Exists(m.Output)),
                 "3-video async pipeline Save completes and verifies all 3 outputs");
         }
     }

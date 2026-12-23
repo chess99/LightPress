@@ -92,13 +92,13 @@ namespace LightPress
             searchTimer.Stop();
             order = null;
             photoOrder = false;
+            showTrialColumns = false;
             direction = ListSortDirection.Descending;
             foreach (var row in rows) row.InView = Matches(row);
-            view = new ListCollectionView(rows);
-            view.Filter = obj => ((Media)obj).InView;
+            view = new ListCollectionView(rows.Where(row => row.InView).ToList());
             table.ItemsSource = view;
             updating = false;
-            SetArrows();
+            SetPendingSort(false);
             bool any = rows.Count > 0;
             Show("SearchPanel", any);
             Show("Columns", any);
@@ -127,9 +127,14 @@ namespace LightPress
 
         void InvalidateTrials(bool all)
         {
+            bool changed = false;
             foreach (var row in rows)
-                if ((all || !row.Video) && row.Status != State.Saved && row.Status != State.Ready) row.Update();
-            Refresh();
+                if ((all || !row.Video) && row.Status != State.Saved && row.Status != State.Ready)
+                {
+                    row.Update();
+                    changed = true;
+                }
+            if (changed) ResultsChanged();
         }
 
         void Activity(string message)
@@ -138,7 +143,7 @@ namespace LightPress
             Text("ActivityText").ToolTip = message;
         }
 
-        bool scanning, saving;
+        bool scanning, saving, inspecting;
         void LockQueue(bool locked)
         {
             table.Tag = !locked;
@@ -178,8 +183,12 @@ namespace LightPress
             SetEnabled("SearchPanel", !scan);
             SetEnabled("Rates", !scan && !write && videoRead == null);
             SetEnabled("ScreenPhotos", !scan && !write && photoRead == null);
-            Show("Report", false);
-            Show("Reset", false);
+            if (scan)
+            {
+                Show("Report", false);
+                Show("Reset", false);
+                Show("Resort", false);
+            }
             SetEnabled("Table", !scan);
             SetEnabled("Inspect", false);
             SetEnabled("Trial", false);
@@ -196,12 +205,12 @@ namespace LightPress
             return active.Token;
         }
 
-        void Finish(string message, bool skipRefresh = false)
+        void Finish(string message)
         {
             active.Dispose();
             active = null;
             bool wasScanning = scanning;
-            scanning = saving = false;
+            scanning = saving = inspecting = false;
             if (wasScanning) SyncScope();
             LockQueue(false);
             PauseForSave(false);
@@ -211,9 +220,8 @@ namespace LightPress
             Show("Progress", false);
             Show("Stop", false);
             Activity(message);
-            if (skipRefresh || (filter <= 2 && order != "ReviewOrder" && order != "After" &&
-                order != "SavedBytes" && order != "Ratio" && order != "Status" && order != "Priority" && order != "PixelCount")) Totals();
-            else Refresh(true);
+            if (wasScanning) Totals();
+            else ResultsChanged();
             CloseWhenIdle();
         }
 
@@ -311,7 +319,7 @@ namespace LightPress
             finally
             {
                 SetResults(scanner.Found, scanner.Stats.Stopped, scanner.Stats);
-                Finish(message, true);
+                Finish(message);
             }
         }
 
@@ -391,7 +399,8 @@ namespace LightPress
 
             try
             {
-                table.Columns.First(c => c.SortMemberPath == "ReviewOrder").Visibility = Visibility.Visible;
+                inspecting = true;
+                LayoutResults();
                 var jobs = new List<Task>();
                 if (photos.Count > 0)
                 {
@@ -437,9 +446,10 @@ namespace LightPress
             internal string WorkingText;
         }
 
-        string TrialSummary(int passed, int below)
+        string TrialSummary(int passed, int below, int grew)
         {
-            return "达标 " + passed + " 项，未达标 " + below + " 项  ·  " + recommendations.Settings.Criteria;
+            return "达标 " + passed + " 项，未达标 " + below + " 项" +
+                (grew > 0 ? "（" + grew + " 项预计变大）" : "") + "  ·  " + recommendations.Settings.Criteria;
         }
 
         internal async Task Process(bool trial)
@@ -453,7 +463,6 @@ namespace LightPress
                 Notice(encoder.Diagnosis ?? "正在检测编码器，请稍后再试。");
                 return;
             }
-            ClearPreview();
             if (!trial && (replace || (items.Any(x => x.Video) && items.Any(x => !x.Video))))
             {
                 string prompt = "将处理 " + items.Count + " 项" +
@@ -467,7 +476,9 @@ namespace LightPress
             var reservations = new PathReservation();
             var processor = new Processor(Quality, replace, trial, encoder, trialCache, reservations) { Format = outputFormat, LongEdge = photoEdge, Policy = policy };
             var token = Begin(trial ? "准备试压…" : "准备压缩…", false, !trial);
-            int complete = 0, low = 0, skipped = 0, failed = 0;
+            showTrialColumns = true;
+            LayoutResults();
+            int complete = 0, low = 0, grew = 0, skipped = 0, failed = 0;
             long gain = 0;
             string message = "";
             var queue = new ConcurrentQueue<ProcessUpdate>();
@@ -482,6 +493,7 @@ namespace LightPress
             bool batching = true;
             Action drain = () => {
                 ProcessUpdate upd;
+                bool changed = false;
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 while ((!batching || watch.ElapsedMilliseconds < 7) && queue.TryDequeue(out upd))
                 {
@@ -491,11 +503,16 @@ namespace LightPress
                         inFlight.TryRemove(upd.Row, out ignored);
                         if (applied.TryAdd(upd.Row, 0))
                         {
+                            if (upd.Row.Chosen && upd.Row.InView) counts.CountTrial(upd.Row, -1);
                             upd.Done.Apply(upd.Row);
+                            if (upd.Row.Chosen && upd.Row.InView) counts.CountTrial(upd.Row, 1);
+                            changed = true;
                             if (upd.Row == previewRow && viewer != null) Preview(upd.Row, false, true);
+                            if (upd.Row == quickPreview && upd.Row.Status == State.Saved && Matches(upd.Row))
+                                RefreshQuickPreview(upd.Row);
                             if (upd.Done.Status == State.Skipped) skipped++;
                             else if (upd.Done.Status == State.Error) failed++;
-                            else if (upd.Done.Status == State.LittleGain) low++;
+                            else if (upd.Done.Status == State.LittleGain) { low++; if (upd.Row.Grew) grew++; }
                             else
                             {
                                 complete++;
@@ -505,11 +522,11 @@ namespace LightPress
                     }
                     else if (upd.Working && !applied.ContainsKey(upd.Row) && !token.IsCancellationRequested)
                     {
-                        upd.Row.Update(State.Working, upd.WorkingText);
+                        upd.Row.SetWorking(upd.WorkingText);
                     }
                 }
                 int doneCount = complete + low + skipped + failed;
-                if (saving) PaintSelection();
+                if (changed) PaintSelection();
                 bar.Value = (double)doneCount / items.Count;
                 string prefix = Math.Min(doneCount + 1, items.Count) + " / " + items.Count;
                 Activity(prefix + (latestStage.Length == 0 ? "" : "   ·   " + latestStage));
@@ -557,7 +574,7 @@ namespace LightPress
                 batching = false;
                 drain();
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
-                    "  ·  " + (trial ? TrialSummary(complete, low) :
+                    "  ·  " + (trial ? TrialSummary(complete, low, grew) :
                     "已保存 " + complete + " 项，文件" + (gain < 0 ? "增加 " : "减小 ") + Display.Size(Math.Abs(gain)));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
                 if (!trial && complete > 0) message += replace ? "  ·  原件已备份" : "  ·  已保留原件";
@@ -566,7 +583,7 @@ namespace LightPress
             {
                 batching = false;
                 drain();
-                message = "已停止  ·  " + (trial ? TrialSummary(complete, low) :
+                message = "已停止  ·  " + (trial ? TrialSummary(complete, low, grew) :
                     "已保存 " + complete + " 项，文件" + (gain < 0 ? "增加 " : "减小 ") + Display.Size(Math.Abs(gain)));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
             }
@@ -576,12 +593,7 @@ namespace LightPress
                 uiTimer.Stop();
                 batching = false;
                 drain();
-                // Reset all in-flight Working rows that were not already saved/applied.
-                foreach (var kv in inFlight.Keys)
-                {
-                    if (!applied.ContainsKey(kv) && kv.Status == State.Working) kv.Update();
-                }
-                if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("AnyStatus").IsChecked = true;
+                foreach (var row in inFlight.Keys) row.SetWorking(null);
                 Finish(message);
             }
             if (videos.Count != 0) await RefreshRateGroups();

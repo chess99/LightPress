@@ -18,6 +18,18 @@ namespace LightPress
             return n.ToString(i == 0 || n >= 100 ? "0" : (n < 10 ? "0.##" : "0.#"),
                               CultureInfo.InvariantCulture) + " " + Units[i];
         }
+
+        internal static string Change(long original, long difference, bool signed)
+        {
+            if (original <= 0) return "—";
+            if (difference == 0) return "持平";
+            decimal percent = Math.Abs(difference * 100m / original);
+            if (difference > 0)
+                return percent < 1 ? "微增" : "+" + percent.ToString("0", CultureInfo.InvariantCulture) + "%";
+            if (percent < 1) return signed ? "微降" : "< 1%";
+            // Never round a saving up to the next threshold or to 100%.
+            return (signed ? "−" : "") + (Math.Floor(percent * 10) / 10).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+        }
     }
 
     internal sealed class VideoFacts
@@ -162,7 +174,7 @@ namespace LightPress
         internal string PriorityReason { get { return recommendations.Explain(this, true); } }
         public string PriorityTip { get { return recommendations.Explain(this); } }
         public long SavedBytes { get { return After > 0 ? Math.Max(0, Bytes - After) : 0; } }
-        public string SpaceSaved { get { return After <= 0 ? "—" : (Estimated ? "≈ " : "") + Display.Size(SavedBytes); } }
+        public string SpaceSaved { get { return After <= 0 ? "—" : (Estimated && SavedBytes > 0 ? "≈ " : "") + Display.Size(SavedBytes); } }
 
         public string Name { get; private set; }
         public string Folder { get; private set; }
@@ -191,6 +203,15 @@ namespace LightPress
         internal bool InView;
         public string Size { get { return Display.Size(Bytes); } }
         public State Status { get; private set; }
+        string working;
+        public State DisplayStatus { get { return working == null ? Status : State.Working; } }
+        internal void SetWorking(string stage)
+        {
+            if (working == stage) return;
+            working = stage;
+            Notify("DisplayStatus");
+            Notify("Label");
+        }
         public long After { get; private set; }
         public bool Estimated { get; private set; }
         public string Detail { get; private set; }
@@ -237,29 +258,23 @@ namespace LightPress
         public double Ratio { get { return After > 0 ? (double)(Bytes - After) / Bytes : -999; } }
         public string NewSize { get { return After <= 0 ? "—" : (Estimated ? "≈ " : "") + Display.Size(After); } }
         public bool Grew { get { return After > Bytes; } }
+        public string SizeChange
+        {
+            get { return After <= 0 ? "—" : (Estimated ? "≈ " : "") + Display.Change(Bytes, After - Bytes, true); }
+        }
         public string Reduction
         {
-            get
-            {
-                if (After <= 0) return "—";
-                if (Grew) return -Ratio < 0.01 ? "微增" : "+" + (-Ratio).ToString("0%", CultureInfo.InvariantCulture);
-                if (After == Bytes) return "持平";
-                if (Ratio >= .995) return ">99%";
-                if (Ratio < 0.01) return "< 1%";
-                // A rounded-up value must not look like a threshold was met.
-                decimal percent = (Bytes - After) * 100m / Bytes;
-                return (Math.Floor(percent * 10) / 10).ToString("0.#", CultureInfo.InvariantCulture) + "%";
-            }
+            get { return After <= 0 ? "—" : Display.Change(Bytes, After - Bytes, false); }
         }
         public string Label
         {
             get
             {
-                switch (Status)
+                switch (DisplayStatus)
                 {
-                    case State.Working: return Detail;
+                    case State.Working: return working ?? Detail;
                     case State.Recommended: return Estimated ? "已估算" : "已试压";
-                    case State.LittleGain: return "未达标";
+                    case State.LittleGain: return Grew ? "预计变大" : "未达标";
                     case State.Saved: return "已完成";
                     case State.Skipped: return "已跳过";
                     case State.Error: return "失败";
@@ -328,6 +343,7 @@ namespace LightPress
         public void Update(State state = State.Ready, string detail = null, long length = 0,
                            bool estimate = false, string output = null, string backup = null)
         {
+            working = null;
             Status = state;
             Detail = detail ?? Source;
             After = length;

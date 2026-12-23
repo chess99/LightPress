@@ -26,7 +26,7 @@ namespace LightPress
 
         public void Apply(Media row)
         {
-            if (Facts != null) row.SetFacts(Facts);
+            if (Facts != null) row.SetFactsSilent(Facts);
             row.Update(Status, Message, Length, Estimated, Output, Backup);
         }
     }
@@ -61,6 +61,19 @@ namespace LightPress
         }
 
         static bool Exists(string path) { return File.Exists(path) || Directory.Exists(path); }
+
+        Result TrialResult(Media item, long length, bool sampled, VideoFacts facts, string note = "")
+        {
+            string text = sampled ? "抽取三段各 4 秒估算，未保存副本。实际大小以完整编码为准。" : "完整试压，未保存副本。";
+            if (length > item.Bytes && item.Video)
+            {
+                string quality = encoder.Cpu ? "CRF" : "CQ";
+                text += "\n" + encoder.Description + " 按目标画质编码，所需码率可能高于原片。";
+                if (encoder.Cq < 51) text += "可调高 " + quality + " 再试，画质可能下降。";
+                if (Replace || !encoder.ChangesVideo(facts)) text += "\n完整编码后若未变小，会自动跳过。";
+            }
+            return new Result(item.TrialStatus(length), text + note, length) { Estimated = sampled, Facts = facts };
+        }
 
         internal static void CheckSource(Media item)
         {
@@ -189,13 +202,7 @@ namespace LightPress
                 token.ThrowIfCancellationRequested();
                 CheckSource(stage.Item);
                 if (stage.Length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
-                if (Trial)
-                {
-                    var trialStatus = stage.Item.TrialStatus(stage.Length);
-                    string text = stage.Plan.Sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
-                    return new Result(trialStatus, text, stage.Length)
-                        { Estimated = stage.Plan.Sampled, Facts = stage.Plan.Facts };
-                }
+                if (Trial) return TrialResult(stage.Item, stage.Length, stage.Plan.Sampled, stage.Plan.Facts);
                 if (stage.Length >= stage.Item.Bytes && (Replace || !encoder.ChangesVideo(stage.Plan.Facts)))
                     return new Result(State.Skipped, "压缩后没有变小，未保存。", stage.Length) { Facts = stage.Plan.Facts };
                 File.SetLastWriteTimeUtc(stage.Temp, stage.Item.ModifiedUtc);
@@ -332,13 +339,7 @@ namespace LightPress
                         token.ThrowIfCancellationRequested();
                         CheckSource(item);
                         if (length <= 0) throw new InvalidDataException("编码器未生成有效文件。");
-                        if (Trial)
-                        {
-                            var trialStatus = item.TrialStatus(length);
-                            string text = sampled ? "取三段视频估算，实际大小以完整编码为准。" : "完整试压，未保存副本。";
-                            return new Result(trialStatus, text + note, length)
-                                { Estimated = sampled, Facts = facts };
-                        }
+                        if (Trial) return TrialResult(item, length, sampled, facts, note);
                         bool conversion = item.Video ? encoder.ChangesVideo(facts) :
                             (Policy != null && !Policy.Same(ImagePolicy.Defaults())) ||
                             (Format != "JPG" && Format != "Original" &&

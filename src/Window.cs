@@ -178,8 +178,15 @@ namespace LightPress
             Btn("Help").Click += (s, e) => ShowHelp();
             Window.CommandBindings.Add(new CommandBinding(ApplicationCommands.Help, (s, e) => ShowHelp()));
             Btn("Columns").Click += (s, e) => ColumnMenu();
+            Btn("Resort").Click += (s,e) => {
+                Interacted();
+                if (sortPending) SortBy(order, direction, photoOrder);
+            };
             Btn("GpuBadgeButton").Click += (s, e) => ShowHelp(true);
-            Btn("NoMatchesReset").Click += (s, e) => ResetFilters();
+            Btn("NoMatchesReset").Click += (s,e) => {
+                if (filter != 0 && counts.statusScope > 0) Find<RadioButton>("AnyStatus").IsChecked = true;
+                else ResetFilters();
+            };
             Btn("EmptyAddFolder").Click += async (s, e) => {
                 try
                 {

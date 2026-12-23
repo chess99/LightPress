@@ -160,6 +160,50 @@ namespace LightPress
             }
 
             TestSampledCovers(tools, dir, attach);
+            TestTrialAudio(tools, dir);
+            TestLargerVideo(tools, dir);
+        }
+
+        static void TestLargerVideo(VideoEncoder tools, string dir)
+        {
+            string source = Path.Combine(dir, "low-rate.mp4");
+            RunFFmpeg("-f lavfi -i testsrc2=size=320x180:rate=12 -t 36 -c:v libx264 -crf 44 \"" + source + "\"");
+            var row = Item(source, true);
+            var original = File.ReadAllBytes(source);
+            var trial = new Processor(80, false, true, tools).Process(row, None);
+            trial.Apply(row);
+            Expect(row.Estimated && row.Grew && row.Status == State.LittleGain &&
+                row.Detail.Contains("CRF") && row.Detail.Contains("自动跳过") && row.Output == null,
+                "larger sampled video explains the quality setting and save policy");
+            foreach (bool replace in new[] { false, true })
+            {
+                var processor = new Processor(80, replace, false, tools);
+                var stage = processor.PrepareVideoStage(row, None);
+                processor.EncodeVideoStage(stage, None, (percent, label) => {});
+                var actual = processor.FinalizeVideoStage(stage, None, (percent, label) => {});
+                Expect(actual.Length > row.Bytes && actual.Status == State.Skipped &&
+                    !File.Exists(stage.Temp) && !File.Exists(stage.Backup) &&
+                    (replace || !File.Exists(stage.Target)) && File.ReadAllBytes(source).SequenceEqual(original),
+                    "larger full encode discarded and original unchanged, replace=" + replace);
+            }
+        }
+
+        static void TestTrialAudio(VideoEncoder tools, string dir)
+        {
+            // An almost still picture, one long GOP and constant audio make any
+            // packets copied from before a four-second sample easy to detect.
+            string source = Path.Combine(dir, "long-gop.mp4");
+            RunFFmpeg("-f lavfi -i color=size=320x180:rate=12 -f lavfi -i sine=sample_rate=48000 " +
+                "-t 40 -c:v libx264 -g 600 -c:a aac -b:a 128k \"" + source + "\"");
+            var row = Item(source, true);
+            var trial = new Processor(80, false, true, tools).Process(row, None);
+            string output = Path.Combine(dir, "full.mp4");
+            bool sampled;
+            VideoFacts facts;
+            long full = tools.Convert(source, row.Bytes, output, ".mp4", false, false, None,
+                (progress, stage) => {}, out sampled, out facts);
+            Expect(trial.Estimated && !sampled && Math.Abs(trial.Length - full) < full * .1,
+                "sampled audio excludes pre-roll before each seek: " + trial.Length + " vs " + full);
         }
 
         static void TestSampledCovers(VideoEncoder tools, string dir, string attach)

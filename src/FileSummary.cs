@@ -46,7 +46,8 @@ namespace LightPress
                 (row.PictureError == null ? "" : "图片参数读取失败  " + row.PictureError);
             Rate = video == null ? "" : (video.Total ? "估算总码率（含音频）" : "视频轨平均码率") + "   " + row.Rate + " Mb/s";
             Outcome = row.After <= 0 ? "" : row.Size + "  →  " + row.NewSize + "    " +
-                (row.Ratio > 0 ? "节省 " + row.SpaceSaved + "（" + row.Reduction + "）" : row.Reduction);
+                (row.Ratio > 0 ? "节省 " + row.SpaceSaved + "（" + row.Reduction + "）" :
+                row.Grew ? "增加 " + Display.Size(row.After - row.Bytes) + "（" + row.Reduction + "）" : row.Reduction);
             Note = row.Detail == row.Source || row.Detail == row.Label ? "" : row.Detail;
         }
 

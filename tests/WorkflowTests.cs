@@ -486,6 +486,7 @@ namespace LightPress
                 TestScopeTree();
                 TestAppearancePreferences();
                 TestMergedWorkspace();
+                TestResultContinuity();
                 TestPreviews();
                 TestVideoPreviews();
                 TestExclusions();

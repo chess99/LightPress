@@ -83,7 +83,7 @@
         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource RowHover}"/></Trigger>
         <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource RowSelected}"/></Trigger>
         <DataTrigger Binding="{Binding Chosen}" Value="True"><Setter Property="Background" Value="{DynamicResource RowChosen}"/></DataTrigger>
-        <DataTrigger Binding="{Binding Status}" Value="Working"><Setter Property="Background" Value="{DynamicResource RowWorking}"/></DataTrigger>
+        <DataTrigger Binding="{Binding DisplayStatus}" Value="Working"><Setter Property="Background" Value="{DynamicResource RowWorking}"/></DataTrigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="CellText" TargetType="TextBlock">
@@ -609,11 +609,14 @@
                     <TextBlock Text="可省空间" ToolTip="原件与压缩结果的大小差额，≈ 表示抽样估算"/>
                   </DataGridTextColumn.Header>
                 </DataGridTextColumn>
-                <DataGridTemplateColumn Header="节省" SortMemberPath="Ratio" Width="62" MinWidth="54">
+                <DataGridTemplateColumn SortMemberPath="Ratio" Width="74" MinWidth="66">
+                  <DataGridTemplateColumn.Header>
+                    <TextBlock Text="体积变化" ToolTip="相对原件的变化，− 表示变小，+ 表示变大。≈ 表示抽样估算"/>
+                  </DataGridTemplateColumn.Header>
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <Border x:Name="DeltaPill" CornerRadius="5" Padding="6,2" HorizontalAlignment="Left" Background="Transparent">
-                        <TextBlock Text="{Binding Reduction}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="12"
+                      <Border x:Name="DeltaPill" CornerRadius="5" Padding="4,2" HorizontalAlignment="Left" Background="Transparent">
+                        <TextBlock Text="{Binding SizeChange}" FontFamily="Segoe UI, Microsoft YaHei UI" FontSize="12"
                                    Foreground="{DynamicResource Sub}" Typography.NumeralAlignment="Tabular" x:Name="Delta"/>
                       </Border>
                       <DataTemplate.Triggers>
@@ -625,7 +628,7 @@
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="状态" SortMemberPath="Status" Width="68" MinWidth="58">
+                <DataGridTemplateColumn Header="状态" SortMemberPath="Status" Width="68" MinWidth="64">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
                       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -633,27 +636,27 @@
                         <TextBlock Text="{Binding Label}" x:Name="StatusLabel" FontSize="12" Foreground="{DynamicResource Sub}"/>
                       </StackPanel>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Status}" Value="Recommended">
+                        <DataTrigger Binding="{Binding DisplayStatus}" Value="Recommended">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource SaveDot}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Saved">
+                        <DataTrigger Binding="{Binding DisplayStatus}" Value="Saved">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource SaveDot}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                           <Setter TargetName="StatusLabel" Property="FontWeight" Value="SemiBold"/>
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Working">
+                        <DataTrigger Binding="{Binding DisplayStatus}" Value="Working">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Accent}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                           <Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource Accent}"/>
                           <Setter TargetName="StatusLabel" Property="FontWeight" Value="SemiBold"/>
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Skipped">
+                        <DataTrigger Binding="{Binding DisplayStatus}" Value="Skipped">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource WarnDot}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                           <Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource WarnText}"/>
                         </DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Error">
+                        <DataTrigger Binding="{Binding DisplayStatus}" Value="Error">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource DangerText}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                           <Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource DangerText}"/>
@@ -772,7 +775,7 @@
                   <TextBlock x:Name="UndoText" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
               </Border>
-              <Border x:Name="Activity" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="16,5" Background="{DynamicResource ElevatedBg}">
+              <Border x:Name="Activity" Visibility="Collapsed" MinHeight="39" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="16,5" Background="{DynamicResource ElevatedBg}">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
@@ -780,6 +783,7 @@
                     <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" Height="3.5" Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0" Margin="0,6,0,0"/>
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="Resort" Style="{StaticResource Flat}" Height="26" Padding="8,0" FontSize="12" Visibility="Collapsed"/>
                     <Button x:Name="PickLarge" Style="{StaticResource Flat}" Height="24" FontSize="12" Foreground="{DynamicResource WarnText}" Visibility="Collapsed"
                             ToolTip="清除其他勾选，仅选当前列表中同格式、相近像素数下每像素占用偏大的图片。"/>
                     <Button x:Name="Reset" Style="{StaticResource Flat}" Content="显示全部" Height="24" FontSize="12" Visibility="Collapsed" ToolTip="清除类型、大小、搜索和标签筛选"/>

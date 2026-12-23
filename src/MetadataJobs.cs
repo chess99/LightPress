@@ -57,7 +57,7 @@ namespace LightPress
                     case "ReviewOrder": entry.Key = row.ReviewOrder; break;
                     case "After": entry.Key = row.After; break;
                     case "SavedBytes": entry.Key = row.SavedBytes; break;
-                    case "Ratio": entry.Key = row.Ratio; break;
+                    case "Ratio": entry.Key = -row.Ratio; break;
                     case "Status": entry.Key = (int)row.Status; break;
                     default: entry.Key = row.Bytes; break;
                 }
@@ -118,7 +118,7 @@ namespace LightPress
                 case "ReviewOrder": return a.ReviewOrder.CompareTo(b.ReviewOrder);
                 case "After": return a.After.CompareTo(b.After);
                 case "SavedBytes": return a.SavedBytes.CompareTo(b.SavedBytes);
-                case "Ratio": return a.Ratio.CompareTo(b.Ratio);
+                case "Ratio": return b.Ratio.CompareTo(a.Ratio);
                 case "Status": return a.Status.CompareTo(b.Status);
                 default: return a.Bytes.CompareTo(b.Bytes);
             }
@@ -159,7 +159,7 @@ namespace LightPress
             var button = Btn(name);
             button.Content = table.ActualWidth > 0 && table.ActualWidth < 720 ? title : title + " (" + total + ")";
             button.ToolTip = (selected == 0 ? "当前列表的 " : "当前列表勾选的 ") + total + unit +
-                (name == "Rates" ? "。按码率排序，不转码。" : "。按格式和像素数分组比较每像素占用，不压缩。");
+                (name == "Rates" ? "。点击码率表头可排序。" : "。按格式和像素数分组比较每像素占用，不压缩。");
         }
 
         void SortMetadata(bool video)
@@ -183,11 +183,12 @@ namespace LightPress
             if (e.Handled || view == null || string.IsNullOrEmpty(e.Column.SortMemberPath)) return;
             e.Handled = true;
             var col = e.Column;
-            var nextDir = col.SortDirection == ListSortDirection.Descending
-                ? ListSortDirection.Ascending
-                : ListSortDirection.Descending;
+            bool reapply = sortPending && order == col.SortMemberPath;
+            bool ascending = col.SortDirection == ListSortDirection.Descending ||
+                (col.SortDirection == null && col.SortMemberPath == "Ratio");
+            var nextDir = reapply ? direction : ascending ? ListSortDirection.Ascending : ListSortDirection.Descending;
             Interacted();
-            SortBy(col.SortMemberPath, nextDir, false);
+            SortBy(col.SortMemberPath, nextDir, reapply && photoOrder);
         }
 
         sealed class MetadataResult
@@ -455,12 +456,15 @@ namespace LightPress
                         if (insufficient > 0) message += "  ·  BPP 辅助 " + insufficient.ToString("N0") + " 张";
                     }
                     if (!Busy) Activity(error == null ? message : "读取中断：" + error);
-                    if (missing == null && !Busy && !stopped && error == null && interaction == job.Interaction && !projecting)
+                    // Only a first whole-list screening at the top of an untouched
+                    // scan may promote outliers. Never displace a manual sort or a subset.
+                    var scroll = TableScroll;
+                    if (missing == null && !Busy && !stopped && error == null && interaction == job.Interaction &&
+                        !projecting && order == null && !counts.hasSizes && !counts.visibleAnalysis &&
+                        items.Count == view.Count && counts.selected == 0 &&
+                        table.SelectedItems.Count == 0 && (scroll == null || scroll.VerticalOffset == 0))
                         SortMetadata(video);
-                    else if (order == "PixelCount" || order == "Priority" ||
-                        (video ? order == "BitsPerSecond" : order == "DensityRatio" || order == "PixelBits"))
-                        Refresh(true);
-                    else Totals();
+                    else ResultsChanged();
                 }
                 else if (!scanning) Totals();
                 CloseWhenIdle();

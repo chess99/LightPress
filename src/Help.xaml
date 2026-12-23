@@ -108,7 +108,7 @@
       <HeaderedContentControl Tag="2" Header="挑选文件"
           Content="处理照片时，先点「图片初筛」，再点「只选偏大图片」。&#10;处理视频时，点「读取码率」，按码率排序后勾选。"/>
       <HeaderedContentControl Tag="3" Header="试压并比较大小"
-          Content="点击「试压所选」，查看预计大小和节省比例。&#10;试压不会保存副本，可以调整压缩设置后再试。"/>
+          Content="点击「试压所选」，在原行查看预计大小和体积变化。&#10;试压不会保存副本，可以调整压缩设置后再试。"/>
       <HeaderedContentControl Tag="4" Header="保存压缩副本"
           Content="核对底部的勾选数量，点击「开始压缩」。&#10;完成后，点行尾的「···」可打开压缩文件所在目录。"/>
       <Border Background="{DynamicResource AccentSoft}" Padding="14,12" CornerRadius="8">
@@ -173,7 +173,9 @@
       <HeaderedContentControl Header="调整压缩设置"
           Content="在「更多设置」中选择格式、尺寸、帧率和编码器。默认保留原尺寸和帧率。图片处理可能丢失元数据，转换格式或缩放后的副本也可能变大。"/>
       <HeaderedContentControl Header="读懂试压结果"
-          Content="图片和不超过 30 秒的视频会完整试压。更长的视频取三段各 4 秒的画面估算，结果带 ≈。点「可省空间」按能减小的体积排序。"/>
+          Content="图片和不超过 30 秒的视频会完整试压。更长的视频取三段各 4 秒估算，结果带 ≈。体积变化中，− 表示变小，+ 表示变大。点击原表头可按最新结果重排。"/>
+      <HeaderedContentControl Header="视频预计变大"
+          Content="按目标画质转码可能需要更高的码率。可调高 CQ 或 CRF 后再试，画质可能下降。保持原分辨率和帧率时，正式编码后没有变小的视频会自动跳过。"/>
       <HeaderedContentControl Header="筛选与推荐"
           Content="默认筛选节省至少 5% 的文件。右键点击「优先级」表头，可设置最低节省比例和容量，两项须同时满足。修改门槛会直接更新已有试压结果。"/>
       <HeaderedContentControl Header="另存副本"

@@ -44,6 +44,7 @@ namespace LightPress
                     });
                     row.Chosen = i < 3;
                     if (i == 3) row.Update(State.LittleGain, "收益低", size * 98 / 100);
+                    else if (i == 1) row.Update(State.LittleGain, "抽样估算", size * 134 / 100, true);
                     else if (i < 3) row.Update(State.Recommended, "可压缩", size * (58 - i * 7) / 100, i < 2);
                     list.Add(row);
                 }
@@ -51,7 +52,7 @@ namespace LightPress
                 win.Find<Border>("Activity").Visibility = Visibility.Visible;
                 win.Find<ProgressBar>("Progress").Visibility = Visibility.Collapsed;
                 win.Find<Button>("Stop").Visibility = Visibility.Collapsed;
-                win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  达标 3 项，未达标 1 项  ·  节省至少 5%";
+                win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  达标 2 项，未达标 2 项（1 项预计变大）  ·  节省至少 5%";
                 Shot(win, "results", 1270, 805);
                 CheckFooterAlignment(win);
                 win.ApplyTheme(true, false);

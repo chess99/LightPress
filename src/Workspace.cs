@@ -309,7 +309,7 @@ namespace LightPress
         internal async Task SortResolution(DataGridColumn column)
         {
             if (Busy || view == null) return;
-            var direction = column.SortDirection == ListSortDirection.Descending ?
+            var next = sortPending && order == "PixelCount" ? direction : column.SortDirection == ListSortDirection.Descending ?
                 ListSortDirection.Ascending : ListSortDirection.Descending;
             var missing = view.Cast<Media>().Where(m => m.PixelCount == 0 && m.CanSelect).ToList();
             var current = rows;
@@ -322,7 +322,7 @@ namespace LightPress
                 if (interaction != before + 1) return;
             }
             if (closeAfterStop || rows != current || Busy || projecting) return;
-            SortBy("PixelCount", direction, false);
+            SortBy("PixelCount", next, false);
             await ViewReady;
 
         }

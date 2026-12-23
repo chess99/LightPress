@@ -47,7 +47,7 @@ namespace LightPress
         {
             var library = rows;
             await RegroupVideos();
-            if (library == rows && order == "Priority" && !scanning) Refresh(true);
+            if (library == rows && order == "Priority" && !scanning) CheckOrder();
         }
 
         internal async Task RegroupVideos()

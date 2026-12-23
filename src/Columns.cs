@@ -10,6 +10,7 @@ namespace LightPress
     internal sealed partial class MainWindow
     {
         bool showAllColumns;
+        bool showTrialColumns;
 
         void LayoutResults()
         {
@@ -55,10 +56,11 @@ namespace LightPress
                 if (fields.TryGetValue(key, out col) && !candidates.Contains(col)) candidates.Add(col);
             };
             if (!string.IsNullOrEmpty(order)) reserve(order);
-            if (c.hasSizes) { reserve("SavedBytes"); reserve("Ratio"); reserve("Priority"); reserve("After"); }
+            if (c.hasSizes) showTrialColumns = true;
+            if (showTrialColumns) { reserve("SavedBytes"); reserve("Ratio"); reserve("Priority"); reserve("After"); }
             bool photos = c.withPhoto > 0 || (photoRead != null && c.photos > 0);
             bool movies = c.withRate > 0 || mediaType == 2 || (videoRead != null && c.videos > 0);
-            if (c.visibleAnalysis) reserve("ReviewOrder");
+            if (inspecting || c.visibleAnalysis) reserve("ReviewOrder");
             reserve("PixelCount");
             if (photos) reserve("DensityRatio");
             if (movies) reserve("BitsPerSecond");
@@ -96,11 +98,11 @@ namespace LightPress
             menu.Items.Add(new Separator());
             foreach (var pair in new Dictionary<string, string> {
                 { "Bytes", "原大小" }, { "FileFormat", "格式" }, { "PixelCount", "分辨率" }, { "Priority", "试压优先级" },
-                { "BitsPerSecond", "码率" }, { "PixelBits", "位/像素" }, { "DensityRatio", "同组倍数" }, { "Ratio", "节省比例" },
+                { "BitsPerSecond", "码率" }, { "PixelBits", "位/像素" }, { "DensityRatio", "同组倍数" }, { "Ratio", "体积变化" },
                 { "SavedBytes", "可省空间" } })
             {
                 var col = table.Columns.First(x => x.SortMemberPath == pair.Key);
-                var item = new MenuItem { Header = "按" + pair.Value + "排序" + (order == pair.Key ? "  ✓" : "") };
+                var item = new MenuItem { Header = "按" + pair.Value + "排序" + (!sortPending && order == pair.Key ? "  ✓" : "") };
                 item.Click += async (s,e) => {
                     if (pair.Key == "PixelCount") await SortResolution(col);
                     else OnTableSorting(table, new DataGridSortingEventArgs(col));

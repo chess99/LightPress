@@ -16,12 +16,12 @@ namespace LightPress
         // when the set of visible rows changes or a batch updates their states.
         sealed class Counts
         {
-            public int selected, hidden, available, tested, good, done;
+            public int selected, hidden, available, tested, good, done, grew;
             public int allReview, allGood, allDone;
             public int videos, selectedVideos, withRate, photos, selectedPhotos, withPhoto, largePhotos;
-            public int flagged, sizeMatches;
+            public int flagged, sizeMatches, statusScope;
             public bool hasAnalysis, visibleAnalysis, hasSizes;
-            public long bytes, saved, testedBytes;
+            public long bytes, saved, increase, testedBytes;
 
             public void Select(Media row)
             {
@@ -29,14 +29,20 @@ namespace LightPress
                 if (!row.InView) { hidden += delta; return; }
                 selected += delta;
                 bytes += delta * row.Bytes;
-                if (row.Status == State.Recommended || row.Status == State.LittleGain)
-                {
-                    tested += delta;
-                    testedBytes += delta * row.Bytes;
-                    saved += delta * (row.Bytes - row.After);
-                }
+                CountTrial(row, delta);
                 if (row.Video) selectedVideos += delta;
                 else selectedPhotos += delta;
+            }
+
+            internal void CountTrial(Media row, int delta)
+            {
+                if (row.Status != State.Recommended && row.Status != State.LittleGain) return;
+                tested += delta;
+                testedBytes += delta * row.Bytes;
+                saved += delta * row.SavedBytes;
+                if (!row.Grew) return;
+                increase += delta * (row.After - row.Bytes);
+                grew += delta;
             }
         }
 
@@ -88,6 +94,7 @@ namespace LightPress
                     if ((mediaType == 0 || row.Video == (mediaType == 2)) &&
                         (query.Length == 0 || row.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))
                     {
+                        c.statusScope++;
                         if (row.Status == State.Saved) c.allDone++;
                         if (row.Status == State.Recommended) c.allGood++;
                         if (row.CanSelect && row.ForReview) c.allReview++;
@@ -128,9 +135,10 @@ namespace LightPress
             bool noMatch = rows.Count > 0 && view.Count == 0;
             Show("NoMatchesBox", noMatch);
             Show("NoMatchesReset", noMatch && total > 0);
+            Btn("NoMatchesReset").Content = c.statusScope > 0 ? "不限状态" : "重置筛选";
             Text("NoMatches").Text = total == 0 ? "当前结果已全部排除，可在「排除目录」中恢复" :
                 c.sizeMatches == 0 ? "当前类型或大小条件下没有结果" :
-                query.Length > 0 ? "没有找到匹配的文件，试试其他关键词" :
+                query.Length > 0 && c.statusScope == 0 ? "没有找到匹配的文件，试试其他关键词" :
                 filter == 3 ? "暂无达标的试压结果。当前条件为" + recommendations.Settings.Criteria :
                 filter == 4 ? "压缩完成的文件会显示在这里" :
                 filter == 5 ? "当前列表没有待复核的项目" : "当前扫描结果中没有这类文件";
@@ -157,21 +165,23 @@ namespace LightPress
             var summary = Text("Summary");
             if (c.tested > 0)
             {
-                long reclaimed = Math.Abs(c.saved);
-                int pctNum = c.testedBytes > 0 && reclaimed > 0
-                    ? (int)Math.Floor(reclaimed * 100.0 / c.testedBytes)
-                    : 0;
-                string pct = pctNum > 0 ? " (" + (c.saved < 0 ? "+" : "−") + pctNum + "%)" : "";
-                summary.Text = (c.saved == 0 ? "预计大小不变" : (c.saved < 0 ? "预计增加 " : "预计减小 ") + Display.Size(reclaimed) + pct) +
-                    (c.tested == c.selected ? "" : "  ·  已试压 " + c.tested + " 项");
-                summary.SetResourceReference(TextBlock.ForegroundProperty, c.saved < 0 ? "WarnText" : reclaimed > 0 ? "SaveText" : "Sub");
+                string result;
+                if (c.increase > 0 && c.saved > 0)
+                    result = "预计可省 " + Display.Size(c.saved) + "  ·  " + c.grew + " 项变大";
+                else if (c.saved == 0 && c.increase == 0) result = "预计大小不变";
+                else result = (c.saved > 0 ? "预计减小 " + Display.Size(c.saved) : "预计增加 " + Display.Size(c.increase)) +
+                    " (" + Display.Change(c.testedBytes, c.increase - c.saved, true) + ")";
+                summary.Text = result + (c.tested == c.selected ? "" : "  ·  已试压 " + c.tested + " 项");
+                summary.SetResourceReference(TextBlock.ForegroundProperty, c.grew > 0 ? "WarnText" : c.saved > 0 ? "SaveText" : "Sub");
             }
             else
             {
                 summary.Text = c.hidden > 0 ? "另有 " + c.hidden.ToString("N0") + " 项已隐藏，不会处理" :
-                    c.done > 0 && c.selected == 0 ? "点击行尾的 ··· 查看文件位置" : "单击行预览，勾选文件后处理";
+                    c.done > 0 && c.selected == 0 && view.Count > 0 ? "点击行尾的 ··· 查看文件位置" : "单击行预览，勾选文件后处理";
                 summary.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
             }
+            summary.ToolTip = summary.Text + (c.saved > 0 && c.grew > 0 ?
+                "\n可省空间只统计变小的文件。另有 " + c.grew + " 项预计增加 " + Display.Size(c.increase) + "。" : "");
             ConfigureTargetButton("Rates", "读取码率", " 个视频", c.videos, c.selectedVideos);
             ConfigureTargetButton("ScreenPhotos", "图片初筛", " 张图片", c.photos, c.selectedPhotos);
             SetEnabled("Rates", videoRead == null && !projecting && !saving && !scanning);
@@ -220,7 +230,8 @@ namespace LightPress
         // the finished list. A superseded search must never replace a newer one.
         const int AsyncThreshold = 20000;
         CancellationTokenSource projection;
-        bool projecting;
+        bool projecting, resultsDuringProjection;
+        bool sortPending, changingView;
         Task projectionTask = Task.FromResult(0);
         string order;
         bool photoOrder;
@@ -236,7 +247,12 @@ namespace LightPress
             return text.Length == 0 || row.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        bool Matches(object obj) { return Match((Media)obj, minPhoto, minVideo, filter, mediaType, query); }
+        bool Matches(Media row) { return Match(row, minPhoto, minVideo, filter, mediaType, query); }
+
+        ScrollViewer TableScroll
+        {
+            get { return table.Template == null ? null : table.Template.FindName("DG_ScrollViewer", table) as ScrollViewer; }
+        }
 
         void CancelProjection()
         {
@@ -245,34 +261,124 @@ namespace LightPress
             Show("Filtering", false);
         }
 
-        Action KeepPosition(bool preserve)
+        void ReplaceView(List<Media> results, bool preserve, bool sortOnUi = false)
         {
-            var selected = table.SelectedItem as Media;
-            var scroll = preserve && table.Template != null ?
-                table.Template.FindName("DG_ScrollViewer", table) as ScrollViewer : null;
+            var previous = view;
+            var selected = table.SelectedItems.Cast<Media>().ToList();
+            var scroll = TableScroll;
             int first = scroll == null ? -1 : (int)scroll.VerticalOffset;
-            var anchor = first >= 0 && first < view.Count ? view.GetItemAt(first) as Media : null;
-            return () => {
-                if (selected != null && selected.InView) table.SelectedItem = selected;
-                if (scroll != null && anchor != null && anchor.InView)
-                    scroll.ScrollToVerticalOffset(view.IndexOf(anchor));
-                RefreshPreviewPosition();
-            };
+            double left = scroll == null ? 0 : scroll.HorizontalOffset;
+            var next = new ListCollectionView(results);
+            if (sortOnUi && order != null) next.CustomSort = new FastMediaComparer(order, direction, photoOrder);
+            foreach (var row in rows) row.InView = false;
+            foreach (var row in results) row.InView = true;
+            changingView = true;
+            try
+            {
+                view = next;
+                table.ItemsSource = view;
+                selected.RemoveAll(row => !row.InView);
+                if (selected.Count > 0 && selected.Count == view.Count) table.SelectAll();
+                else foreach (var row in selected) table.SelectedItems.Add(row);
+            }
+            finally { changingView = false; }
+            if (quickPreview != null && !quickPreview.InView) ClearPreview();
+            if (!preserve && scroll != null) scroll.ScrollToTop();
+            else if (scroll != null && first >= 0 && view.Count > 0)
+            {
+                // When a filtered row leaves the list, keep its next neighbour in sight.
+                int i = first;
+                while (i < previous.Count && !((Media)previous.GetItemAt(i)).InView) i++;
+                scroll.ScrollToVerticalOffset(i < previous.Count ? view.IndexOf(previous.GetItemAt(i)) : first);
+                scroll.ScrollToHorizontalOffset(left);
+            }
+            RefreshPreviewPosition();
+            SetArrows();
+        }
+
+        // Background jobs publish properties directly to the bound rows. Replacing
+        // the view recycles every visible thumbnail and discards the reading position.
+        void ResultsChanged(bool exclusionsChanged = false)
+        {
+            if (view == null) return;
+            if (projecting) { resultsDuringProjection = true; return; }
+            if (filter >= 3 || exclusionsChanged)
+            {
+                var removed = new List<Media>();
+                foreach (var row in rows)
+                {
+                    if (row.InView == Matches(row)) continue;
+                    // Newly matching items (e.g. while viewing Completed) need sorting.
+                    if (!row.InView) { Refresh(true); return; }
+                    removed.Add(row);
+                }
+                if (removed.Count > 0) RemoveFromView(removed);
+            }
+            CheckOrder();
+            Totals();
+        }
+
+        void RemoveFromView(List<Media> removed)
+        {
+            // Each view owns a separate list. Removing a few items there preserves
+            // WPF row containers, but repeated List.Remove calls cost O(n) each.
+            if (removed.Count > 16)
+            {
+                ReplaceView(view.Cast<Media>().Where(Matches).ToList(), true);
+                return;
+            }
+            var scroll = TableScroll;
+            int first = scroll == null ? 0 : (int)scroll.VerticalOffset;
+            foreach (var row in removed)
+            {
+                row.InView = false;
+                int index = view.IndexOf(row);
+                if (index < first) first--;
+                view.RemoveAt(index);
+            }
+            if (scroll != null) scroll.ScrollToVerticalOffset(first);
+            if (quickPreview != null && !quickPreview.InView) ClearPreview();
+            RefreshPreviewPosition();
+        }
+
+        void CheckOrder()
+        {
+            if (projecting) { resultsDuringProjection = true; return; }
+            if (order == null || order == "Bytes" || order == "Name" || order == "FileFormat") return;
+            var comparer = new FastMediaComparer(order, direction, photoOrder);
+            bool pending = false;
+            for (int i = 1; i < view.Count; i++)
+                if (comparer.Compare(view.GetItemAt(i - 1), view.GetItemAt(i)) > 0) { pending = true; break; }
+            if (pending != sortPending) SetPendingSort(pending);
+        }
+
+        void SetPendingSort(bool pending)
+        {
+            sortPending = pending;
+            if (pending)
+            {
+                var column = table.Columns.First(c => c.SortMemberPath == order);
+                var title = column.Header as TextBlock;
+                var name = order == "BitsPerSecond" ? "码率" : title == null ? column.Header.ToString() : title.Text;
+                Btn("Resort").Content = "按" + name + "重排";
+                Btn("Resort").ToolTip = "按最新结果" + (direction == ListSortDirection.Descending ? "从高到低" : "从低到高") + "排序";
+            }
+            Show("Resort", pending);
+            SetArrows();
         }
 
         void Refresh(bool preservePosition = false)
         {
             if (view == null) return;
             CancelProjection();
+            if (!preservePosition && !Busy) showTrialColumns = false;
+            SetPendingSort(false);
             if (rows.Count >= AsyncThreshold)
             {
                 projectionTask = ProjectAsync(preservePosition);
                 return;
             }
-            var restore = KeepPosition(preservePosition);
-            foreach (var row in rows) row.InView = Matches(row);
-            view.Refresh();
-            restore();
+            ReplaceView(rows.Where(Matches).ToList(), preservePosition, true);
             Totals();
         }
 
@@ -289,6 +395,7 @@ namespace LightPress
             var sort = order;
             var desc = direction;
             bool peers = photoOrder;
+            resultsDuringProjection = false;
             projecting = true;
             Show("Filtering", true);
             PaintSelection();
@@ -306,13 +413,7 @@ namespace LightPress
                     return items;
                 });
                 if (token.IsCancellationRequested || rows != library) return;
-                var restore = KeepPosition(preservePosition);
-                foreach (var row in library) row.InView = false;
-                foreach (var row in results) row.InView = true;
-                view = new ListCollectionView(results);
-                table.ItemsSource = view;
-                SetArrows();
-                restore();
+                ReplaceView(results, preservePosition);
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
@@ -326,7 +427,11 @@ namespace LightPress
                     projection = null;
                     projecting = false;
                     Show("Filtering", false);
-                    if (!token.IsCancellationRequested) Totals();
+                    if (!token.IsCancellationRequested)
+                    {
+                        if (resultsDuringProjection) ResultsChanged();
+                        else Totals();
+                    }
                 }
                 tokenSource.Dispose();
             }
@@ -337,20 +442,13 @@ namespace LightPress
             order = field;
             direction = next;
             photoOrder = byPhoto;
-            if (rows.Count >= AsyncThreshold) Refresh();
-            else
-            {
-                view.CustomSort = new FastMediaComparer(field, next, byPhoto);
-                RefreshPreviewPosition();
-                Totals();
-            }
-            SetArrows();
+            Refresh();
         }
 
         void SetArrows()
         {
             foreach (DataGridColumn col in table.Columns)
-                col.SortDirection = col.SortMemberPath == (order ?? "Bytes") ? (ListSortDirection?)direction : null;
+                col.SortDirection = !sortPending && col.SortMemberPath == (order ?? "Bytes") ? (ListSortDirection?)direction : null;
         }
     }
 }

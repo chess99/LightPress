@@ -211,9 +211,11 @@ namespace LightPress
         }
 
         CancellationTokenSource preview;
+        Media quickPreview;
         void ClearPreview()
         {
             if (preview != null) { preview.Cancel(); preview = null; }
+            quickPreview = null;
             Find<Image>("PreviewImage").Source = null;
             Show("Preview", false);
         }
@@ -223,6 +225,8 @@ namespace LightPress
             return MediaPaths.Plain(row.Output ?? row.Source);
         }
 
+        async void RefreshQuickPreview(Media row) { await PreviewRow(row); }
+
         internal async Task PreviewRow(Media row)
         {
             ClearPreview();
@@ -230,6 +234,7 @@ namespace LightPress
             var token = pending.Token;
             var path = CurrentPath(row);
             if (row.Excluded || scanning) { ClearPreview(); pending.Dispose(); return; }
+            quickPreview = row;
             Show("Preview", true);
             Text("PreviewName").Text = Path.GetFileName(path);
             Text("PreviewInfo").Text = "读取预览…";
@@ -314,7 +319,7 @@ namespace LightPress
         {
             Btn("HidePreview").Click += (s,e) => ClearPreview();
             Window.Closed += (s,e) => ClearPreview();
-            table.SelectionChanged += (s,e) => { if (table.SelectedItems.Count == 0) ClearPreview(); };
+            table.SelectionChanged += (s,e) => { if (!changingView && table.SelectedItems.Count == 0) ClearPreview(); };
             table.PreviewMouseLeftButtonDown += async (s,e) => {
                 Interacted();
                 var source = e.OriginalSource as DependencyObject;

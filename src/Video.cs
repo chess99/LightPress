@@ -532,8 +532,10 @@ namespace LightPress
                 for (int i = 0; i < 3; i++)
                 {
                     double time = (0.15 + i * 0.35) * plan.Original.Duration - fragment / 2;
+                    // Input seeking starts at an earlier keyframe. The decoder trims the video,
+                    // but stream-copied audio/subtitles need an output cut to drop pre-roll too.
                     Execute(ffmpeg, prefix + " -ss " + Seconds(time) + " -i " + Quote(plan.Path) +
-                        " -t 4 -map_chapters -1" + maps + dest, token,
+                        " -ss 0 -t " + Seconds(fragment) + " -map_chapters -1" + maps + dest, token,
                         Progress(fragment, i / 3.0, 1.0 / 3, "抽样试压", report));
                     bytesPerSec += new FileInfo(temp).Length / fragment;
                     File.Delete(temp);

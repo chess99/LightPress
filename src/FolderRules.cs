@@ -103,8 +103,8 @@ namespace LightPress
             }
             finally { updating = false; }
             if (previewRow != null && previewRow.Excluded) ClosePreview();
-            ClearPreview();
-            Refresh(true);
+            if (projecting) Refresh(true);
+            else ResultsChanged(true);
             recalc = recalc && (photoRead == null || photoRead.Grouping);
             rates = rates && (videoRead == null || videoRead.Grouping);
             if (recalc || rates) GroupsReady = RebuildGroupsAfterExclusion(recalc, rates);
@@ -129,11 +129,7 @@ namespace LightPress
             {
                 if (pictures) await Regroup();
                 if (rates) await RegroupVideos();
-                if (!scanning)
-                {
-                    if (order == "DensityRatio" || order == "Priority") Refresh(true);
-                    else Totals();
-                }
+                if (!scanning) ResultsChanged();
             }
             catch (Exception ex) { if (!Busy) Activity("图片分组未更新。 " + ex.Message); }
         }

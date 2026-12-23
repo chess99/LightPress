@@ -101,7 +101,8 @@ namespace LightPress
                 if (view != null) Activity("推荐规则已更新  ·  " + settings.Criteria);
                 if (!settings.Save()) Notice("推荐设置已应用，无法保存到本机。");
             }
-            Refresh(true);
+            if (changed && order == "Priority") Refresh(true);
+            else ResultsChanged();
         }
     }
 }
