@@ -189,7 +189,6 @@ namespace LightPress
                 catch (Exception ex) { Notice(ex.Message); }
             };
             Window.PreviewKeyDown += async (s, e) => {
-                if (OptionsOpen) { if (e.Key == Key.Escape) { ToggleOptions(); e.Handled = true; } return; }
                 if (e.Key == Key.Escape && On("ThemeToggle"))
                 {
                     var toggle = Find<ToggleButton>("ThemeToggle");
@@ -198,6 +197,7 @@ namespace LightPress
                     e.Handled = true;
                     return;
                 }
+                if (OptionsOpen) { if (e.Key == Key.Escape) { ToggleOptions(); e.Handled = true; } return; }
                 if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && search.IsVisible && search.IsEnabled)
                 {
                     search.Focus();

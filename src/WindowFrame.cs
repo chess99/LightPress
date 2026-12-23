@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Interop;
 using System.Windows.Media;
 using Microsoft.Win32;
@@ -92,6 +93,17 @@ namespace LightPress
 
         void SetupAppearance()
         {
+            var anchor = Find<Grid>("AppearanceAnchor");
+            var toggle = Find<ToggleButton>("ThemeToggle");
+            Window.PreviewMouseDown += (s, e) => {
+                if (toggle.IsChecked != true) return;
+                var target = Ancestor<Visual>(e.OriginalSource as DependencyObject);
+                if (target != anchor && (target == null || !anchor.IsAncestorOf(target))) toggle.IsChecked = false;
+            };
+            anchor.IsKeyboardFocusWithinChanged += (s, e) => {
+                if (!anchor.IsKeyboardFocusWithin) toggle.IsChecked = false;
+            };
+            Window.Deactivated += (s, e) => toggle.IsChecked = false;
             SyncAppearance();
             foreach (Theme.Palette palette in Enum.GetValues(typeof(Theme.Palette)))
                 Find<RadioButton>("Palette" + palette).Checked += (s, e) => {

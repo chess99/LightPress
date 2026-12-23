@@ -141,7 +141,7 @@
       <HeaderedContentControl Header="快速查看"
           Content="单击文件行预览图片或视频帧，双击用默认应用打开。右键菜单可复制路径、查看详情或定位文件。视频抽帧需要 FFmpeg。"/>
       <HeaderedContentControl Header="外观"
-          Content="点击顶栏「外观」，可选蓝青、经典蓝或石墨灰。明暗可跟随系统，也可固定为浅色或深色。选择立即生效，按 Esc 收起。"/>
+          Content="点击顶栏「外观」，可选蓝青、经典蓝或石墨灰。明暗可跟随系统，也可固定为浅色或深色。选择立即生效。点击浮层外部或按 Esc 收起。"/>
       <HeaderedContentControl Header="缩略图与分辨率"
           Content="可见行会自动显示原件尺寸。视频缩略图取自正片，右下角有三角标记。点眼睛可关闭自动抽帧。&#10;点击「分辨率」表头可补读尺寸，按像素数排序。"/>
       <HeaderedContentControl Header="放大与对照"

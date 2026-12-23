@@ -5,6 +5,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -36,15 +37,21 @@ namespace LightPress
         static void TestAppearance(MainWindow ui, List<Media> rows)
         {
             var toggle = ui.Find<ToggleButton>("ThemeToggle");
-            var bar = ui.Find<Border>("AppearanceBar");
+            var flyout = ui.Find<Grid>("AppearanceFlyout");
+            var root = ui.Find<Border>("Root");
+            Func<FrameworkElement, Rect> bounds = el => el.TransformToAncestor(root).TransformBounds(new Rect(el.RenderSize));
             var table = ui.Find<DataGrid>("Table");
+            var workspace = new FrameworkElement[] { ui.Find<Grid>("Workspace"), ui.Find<Grid>("Sidebar"),
+                table, ui.Find<Button>("Compress") };
             var logo = ui.Find<Image>("Logo").Source;
             var icon = (BitmapFrame)ui.Window.Icon;
             Expect(icon.Decoder.Frames.Select(f => f.PixelWidth).SequenceEqual(
                 new[] { 16, 20, 24, 28, 32, 40, 48, 64, 96, 128, 256 }), "multi-resolution application icon");
-            Expect(Theme.Selected == Theme.Palette.Aqua && bar.Visibility == Visibility.Collapsed,
-                "aqua is default and appearance strip starts closed");
+            Expect(Theme.Selected == Theme.Palette.Aqua && flyout.Visibility == Visibility.Collapsed,
+                "aqua is default and appearance flyout starts closed");
 
+            Shot(ui, "appearance-before", 1320, 888);
+            var original = workspace.Select(bounds).ToArray();
             toggle.IsChecked = true;
             var selected = table.SelectedItem;
             var chosen = rows.Where(m => m.Chosen).ToArray();
@@ -59,11 +66,12 @@ namespace LightPress
                     ui.Find<RadioButton>("Mode" + mode).IsChecked = true;
                     string name = (palette + "-" + mode).ToLowerInvariant();
                     Shot(ui, "appearance-" + name, 1320, 888);
+                    Expect(workspace.Select(bounds).SequenceEqual(original), "no layout shift with open flyout " + name);
                     var button = ui.Find<Button>("Compress");
                     var fill = (SolidColorBrush)button.Background;
                     palettes.Add(fill.Color);
                     Expect(Theme.Selected == palette && Theme.Brightness == mode && Theme.IsDark == (mode == Theme.Mode.Dark) &&
-                        swatch.IsChecked == true && bar.Visibility == Visibility.Visible &&
+                        swatch.IsChecked == true && flyout.Visibility == Visibility.Visible &&
                         fill.Color == ((SolidColorBrush)swatch.Tag).Color &&
                         button.Foreground == Application.Current.FindResource("BrandInk"), "live paired appearance controls " + name);
                     Expect(Readable("BrandInk", "BrandCtaBg", "BrandCtaHover", "BrandCtaPressed", "Accent") &&
@@ -83,12 +91,32 @@ namespace LightPress
             ui.Find<RadioButton>("PaletteAqua").IsChecked = true;
             ui.Find<RadioButton>("ModeDark").IsChecked = true;
             Shot(ui, "appearance-compact", 970, 620);
-            Expect(bar.ActualHeight > 0 && bar.ActualHeight < 64 && table.ActualHeight > 150 &&
-                table.Columns.Where(c => c.Visibility == Visibility.Visible).Sum(c => c.ActualWidth) <= table.ActualWidth + 1,
-                "appearance controls fit at minimum window size");
-            toggle.IsChecked = false;
+            var compact = workspace.Select(bounds).ToArray();
+            var panel = bounds(flyout);
+            var trigger = bounds(toggle);
+            Expect(panel.Left < trigger.Left && panel.Right > trigger.Right &&
+                panel.Top >= trigger.Bottom && panel.Bottom <= bounds(table).Top + 1 &&
+                panel.Right <= root.ActualWidth && panel.Left >= 0,
+                "compact flyout stays below trigger and clears column headings");
+            var choices = Children<RadioButton>(flyout).ToList();
+            Expect(choices.Count == 6, "the flyout exposes all six choices");
+            foreach (var choice in choices)
+            {
+                var box = bounds(choice);
+                var hit = VisualTreeHelper.HitTest(root, new Point(box.Left + box.Width / 2, box.Top + box.Height / 2));
+                Expect(hit != null && (choice == hit.VisualHit || choice.IsAncestorOf(hit.VisualHit)),
+                    "flyout receives clicks above the workspace " + choice.Name);
+            }
+            ui.Find<RadioButton>("ModeDark").RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) {
+                RoutedEvent = Mouse.PreviewMouseDownEvent });
+            Expect(toggle.IsChecked == true, "choosing appearance keeps both groups available");
+            var outside = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) {
+                RoutedEvent = Mouse.PreviewMouseDownEvent };
+            table.RaiseEvent(outside);
             Shot(ui, "appearance-closed", 970, 620);
-            Expect(bar.Visibility == Visibility.Collapsed && table.SelectedItem == selected &&
+            Expect(toggle.IsChecked == false && !outside.Handled && workspace.Select(bounds).SequenceEqual(compact),
+                "outside press closes without swallowing clicks or resizing compact results");
+            Expect(flyout.Visibility == Visibility.Collapsed && table.SelectedItem == selected &&
                 rows.Where(m => m.Chosen).SequenceEqual(chosen) && rows.Select(m => m.After).SequenceEqual(sizes),
                 "appearance changes preserve selection and trial results");
         }
