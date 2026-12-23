@@ -34,7 +34,7 @@
 
 ## 快速开始
 
-1. 在 Windows 10 或 11 x64 上，从 [GitHub Releases](https://github.com/chess99/LightPress/releases) 下载文件名以 `windows-x64.zip` 结尾的便携包，解压到可写目录，双击 `LightPress.exe`。也可以获取完整源码后双击 [LightPress.cmd](LightPress.cmd)，使用系统自带的 .NET Framework 4.8 编译器构建并启动。
+1. 在 Windows 10 或 11 x64 上，从 [GitHub Releases](https://github.com/chess99/LightPress/releases/latest) 下载文件名以 `windows-x64.zip` 结尾的免安装包，解压到可写目录，双击 `LightPress.exe`。也可以获取完整源码后双击 [LightPress.cmd](LightPress.cmd)，使用系统自带的 .NET Framework 4.8 编译器构建并启动。
 2. 将照片或视频文件夹拖到窗口，或勾选本地磁盘。已知无需处理的目录可先加到「排除目录」，再点「开始扫描」。默认显示不小于 5 MB 的图片和不小于 100 MB 的视频。
 3. 整理照片时点击「图片初筛」，再点「只选偏大图片」。整理视频时点击「读取码率」，按码率、分辨率、帧率和时长选择候选文件。
 4. 需要进一步确认时点击「冗余分析」，再点击每行的分析结果查看依据。选择「待复核」后点击「只选待复核项」，可以把勾选范围缩小到有线索的文件。
@@ -139,7 +139,7 @@ $env:LIGHTPRESS_FFMPEG_DIR = 'D:\Programs\ffmpeg\bin'
 .\scripts\build.ps1 -Test -Package
 ~~~
 
-加上 `-Package` 会在 `dist\release\v版本号` 下生成便携包和 SHA-256 校验文件。版本由 [VERSION](VERSION) 指定。GitHub Actions 的触发条件、签名密钥和发布步骤见[发布与更新](docs/releases.md)。
+加上 `-Package` 会在 `dist\release\v版本号` 下生成免安装包和 SHA-256 校验文件。版本由 [VERSION](VERSION) 指定。GitHub Actions 的触发条件、签名密钥和发布步骤见[发布与更新](docs/releases.md)。
 
 测试在 `build` 下创建临时样本，包含 8,000 个文件的逐路径比对、超长路径、重叠目录、隐藏目录、动态筛选、原件保护、回滚和窗口渲染。界面样张写入 `artifacts`。硬件不可用时跳过相关视频集成测试。若要强制验证 NVENC，可使用以下命令。
 

@@ -1,6 +1,6 @@
 # 发布与更新
 
-轻压面向 Windows 10 / 11 x64，运行环境为 .NET Framework 4.8。便携包内含 `LightPress.exe`、`Usage.txt`、`LICENSE` 和 `THIRD_PARTY_NOTICES.md`。FFmpeg、ImageMagick 与用户配置独立于程序更新。
+轻压面向 Windows 10 / 11 x64，运行环境为 .NET Framework 4.8。免安装包内含 `LightPress.exe`、`Usage.txt`、`LICENSE` 和 `THIRD_PARTY_NOTICES.md`。FFmpeg、FFprobe、ImageMagick 与用户配置独立于程序更新。
 
 ## 构建
 
@@ -10,12 +10,12 @@
 .\scripts\build.ps1 -Test -Package
 ```
 
-[VERSION](../VERSION) 是版本号的唯一来源，格式为 `主版本.次版本.修订号`。构建时会同步生成程序集版本、Windows 清单、程序属性和 ZIP 文件名。举例来说，版本 `1.7.0` 对应的文件位于 `dist\release\v1.7.0\`。
+[VERSION](../VERSION) 是版本号的唯一来源，格式为 `主版本.次版本.修订号`。构建时会同步生成程序集版本、Windows 清单、程序属性和 ZIP 文件名。举例来说，版本 `1.7.1` 对应的文件位于 `dist\release\v1.7.1\`。
 
 | 文件 | 用途 |
 | --- | --- |
-| `LightPress-v1.7.0-windows-x64.zip` | 解压后运行的便携版 |
-| `LightPress-v1.7.0-windows-x64.zip.sha256` | 手动下载后可用 `Get-FileHash` 核对的 SHA-256 |
+| `LightPress-v1.7.1-windows-x64.zip` | 解压后运行的免安装版 |
+| `LightPress-v1.7.1-windows-x64.zip.sha256` | 手动下载后可用 `Get-FileHash` 核对的 SHA-256 |
 | `latest.json` | 启用更新签名后生成，包含版本、包名及整个 ZIP 的签名 |
 
 ## 首次启用应用内安装
@@ -42,7 +42,7 @@
 
 [GitHub Actions 工作流](../.github/workflows/release.yml) 在拉取请求、推送到 `main` 以及手动运行时执行测试并上传构建产物，保留 14 天。只有向 `chess99/LightPress` 推送与 VERSION 完全一致的 `vX.Y.Z` 标签才会创建公开 Release。手动运行工作流可以先验包。
 
-修改 VERSION 并提交，在准备发布的提交上执行以下命令。
+修改 VERSION，在 `docs/releases/vX.Y.Z.md` 中撰写更新说明，参见 [v1.7.1](releases/v1.7.1.md)。客户端直接以纯文本显示说明。缺少对应文件时，工作流会使用提交记录。将变更提交并推送到 `main`，确认构建通过后，在准备发布的提交上执行以下命令。
 
 ```powershell
 $tag = 'v' + (Get-Content VERSION -Raw).Trim()
@@ -51,7 +51,7 @@ git tag $tag
 git push origin $tag
 ```
 
-工作流从提交记录生成更新说明。发布后核对资产与 SHA-256，用带同一公钥的旧版检查更新，确认发布说明、安装重启和新版本号。应为后续修复递增版本，避免替换旧标签下的包。
+发布后核对资产与 SHA-256，用带同一公钥的旧版检查更新，确认发布说明、安装重启和新版本号。应为后续修复递增版本，避免替换旧标签下的包。
 
 ## 客户端行为与恢复
 

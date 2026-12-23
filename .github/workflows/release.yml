@@ -66,10 +66,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $previous = git tag --merged HEAD^ --sort=-version:refname --list 'v*' |
-            Where-Object { $_ -cmatch '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
-          $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
-          git log $range --no-merges --max-count=30 --format='- %s' | Set-Content release-notes.md -Encoding utf8
+          $notes = "docs/releases/$tag.md"
+          if (!(Test-Path -LiteralPath $notes -PathType Leaf)) {
+            $notes = 'release-notes.md'
+            $previous = git tag --merged HEAD^ --sort=-version:refname --list 'v*' |
+              Where-Object { $_ -cmatch '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+            $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
+            git log $range --no-merges --max-count=30 --format='- %s' | Set-Content $notes -Encoding utf8
+          }
           $files = @("dist/release/$tag/LightPress-$tag-windows-x64.zip", "dist/release/$tag/LightPress-$tag-windows-x64.zip.sha256")
           if ($env:LIGHTPRESS_UPDATE_PUBLIC_KEY) { $files += "dist/release/$tag/latest.json" }
-          gh release create $tag @files --verify-tag --title "轻压 $tag" --notes-file release-notes.md
+          gh release create $tag @files --verify-tag --title "轻压 $tag" --notes-file $notes

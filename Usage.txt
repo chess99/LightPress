@@ -2,7 +2,7 @@
 
 启动
 
-便携包解压到可写目录后，双击 LightPress.exe。使用源码时，双击 LightPress.cmd 构建并运行。
+免安装包解压到可写目录后，双击 LightPress.exe。使用源码时，双击 LightPress.cmd 构建并运行。
 需要 .NET Framework 4.8。普通 JPG、PNG、TIF 用 Windows 图像组件即可处理。
 读取码率优先解析容器头，其他情况需要 ffprobe.exe。抽取预览帧需要 ffmpeg.exe。视频试压与压缩需要这两个工具，可选 CPU 软件编码，使用 NVENC 另需兼容的 NVIDIA 显卡和驱动。
 程序从本机 PATH 中查找工具。也可用 LIGHTPRESS_FFMPEG_DIR 指定包含两个工具的目录，设置后重启。
