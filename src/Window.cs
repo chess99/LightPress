@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("轻压")]
 [assembly: AssemblyProduct("LightPress")]
-[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 [assembly: AssemblyCopyright("Copyright © 2026 chess99 and LightPress contributors · MIT")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -170,7 +170,7 @@ namespace LightPress
                 bool hide = (Visibility)table.Resources["ThumbVisibility"] == Visibility.Visible;
                 table.Resources["ThumbVisibility"] = hide ? Visibility.Collapsed : Visibility.Visible;
                 Show("ThumbOff", hide);
-                Btn("ThumbMode").ToolTip = hide ? "显示图片缩略图" : "隐藏缩略图，减少网络盘读取";
+                Btn("ThumbMode").ToolTip = hide ? "显示图片和视频缩略图" : "隐藏缩略图，减少网络盘读取";
             };
             table.SizeChanged += (s,e) => {
                 if (!e.WidthChanged || view == null || scanning) return;
@@ -211,9 +211,10 @@ namespace LightPress
             Btn("PhotoStop").Click += (s,e) => StopRead(false);
             Btn("VideoStop").Click += (s,e) => StopRead(true);
             Btn("ClearSelection").Click += (s,e) => ClearSelection();
-            Btn("Help").Click += (s, e) => ShowText("轻压 1.5   ·   使用说明",
+            Btn("Help").Click += (s, e) => ShowText("轻压 1.6   ·   使用说明",
                 "扫描\n展开磁盘勾选目录或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
-                "预览和排除\n单击文件行快速预览，双击用默认应用打开。单击缩略图或按 Enter 打开独立预览。方向键切换，滚轮缩放，空格勾选。右键可复制路径或排除所在目录。长期规则在「排除目录」中管理。\n\n" +
+                "缩略图与分辨率\n可见文件会自动读取原件尺寸。视频用本机 FFmpeg 抽帧。点眼睛可关闭自动缩略图，点分辨率表头可补读当前列表并按像素数排序。\n\n" +
+                "预览和排除\n单击文件行快速预览，双击用默认应用打开。单击缩略图或按 Enter 查看图片或视频帧。方向键切换，滚轮缩放，空格勾选。右键可复制路径或排除所在目录。长期规则在「排除目录」中管理。\n\n" +
                 "后台任务\n图片初筛与读取码率可以同时运行，目标以启动时为准。可分别暂停或停止，切换筛选不会改变任务范围。写入文件时会暂停后台读取。\n\n" +
                 "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组不足 5 张时只参考格式对应的位/像素门槛。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +

@@ -145,23 +145,14 @@ namespace LightPress
             try
             {
                 await Task.Delay(160, token);
-                var image = await Task.Run(() => {
-                    if (!row.Video)
-                        return PreviewLoader.Load(path, 480, row.ModifiedUtc, false, token).Bitmap;
-                    using (var stream = encoder.Poster(path, token))
-                    {
-                        var bmp = new BitmapImage();
-                        bmp.BeginInit();
-                        bmp.StreamSource = stream;
-                        bmp.CacheOption = BitmapCacheOption.OnLoad;
-                        bmp.EndInit();
-                        bmp.Freeze();
-                        return bmp;
-                    }
-                }, token);
-                if (pending != preview) return;
-                Find<Image>("PreviewImage").Source = image;
+                var image = await Task.Run(() =>
+                    PreviewLoader.Load(path, 480, row.ModifiedUtc, false, token, row.Video), token);
+                if (pending != preview || row.Excluded) return;
+                image.PublishSize(row, path);
+                if (image.Bitmap == null) throw new Skip(image.Error ?? "没有可用的画面。");
+                Find<Image>("PreviewImage").Source = image.Bitmap;
                 Text("PreviewInfo").Text = (row.Video ? "视频抽帧" : "图片预览") + "  ·  " +
+                    (image.Width > 0 && image.Height > 0 ? image.Width + "×" + image.Height + "  ·  " : "") +
                     Display.Size(row.Output == null ? row.Bytes : row.After) + "\n" + path;
             }
             catch (OperationCanceledException) { if (pending == preview) Text("PreviewInfo").Text = "读取超时，请重试。"; }
@@ -216,7 +207,7 @@ namespace LightPress
                 add("取消勾选所选项", () => MarkSelected(false));
             }
             add("打开文件", () => OpenPath(CurrentPath(row), false));
-            if (!row.Video) add("大图预览", () => Preview(row));
+            add(row.Video ? "预览视频帧" : "大图预览", () => Preview(row));
             add("复制原路径", () => { if (!CopyPath(row.Source)) Notice("剪贴板暂不可用。"); });
             if (row.Backup != null) add("复制备份路径", () => { if (!CopyPath(row.Backup)) Notice("剪贴板暂不可用。"); });
             if (!saving && !scanning) add("排除所在目录", () => ChangeRule(row.Folder, true, true));

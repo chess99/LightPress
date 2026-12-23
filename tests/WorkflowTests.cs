@@ -483,6 +483,7 @@ namespace LightPress
             {
                 TestMergedWorkspace();
                 TestPreviews();
+                TestVideoPreviews();
                 TestExclusions();
                 TestInteractiveWorkflow();
                 TestInspection();

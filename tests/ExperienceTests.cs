@@ -188,7 +188,9 @@ namespace LightPress
                     Path.GetExtension(samples[i]).Substring(1).ToUpperInvariant()));
                 list.Add(media);
             }
-            list.Add(new Media(@"Z:\素材库\海岛旅行.mp4", true, 123456789, DateTime.UtcNow));
+            var clips = DemoClips(samples);
+            var date = new DateTime(2026, 11, 20, 16, 40, 0);
+            list.Add(new Media(@"Z:\素材库\旅行\日落归帆.mp4", true, 123456789, date));
             ui.SetResults(list, false, new ScanStats { Files = 7, Matches = 7, Videos = 1 });
             var viewer = ui.CreateViewer();
             ui.Preview(list[0]);
@@ -220,18 +222,53 @@ namespace LightPress
             foreach (var thumb in thumbs)
             {
                 var row = thumb.DataContext as Media;
-                if (row == null || row.Video) continue;
-                thumb.SourcePath = samples[list.IndexOf(row)];
+                if (row == null || (row.Video && clips == null)) continue;
+                thumb.SourcePath = row.Video ? clips[0] : samples[list.IndexOf(row)];
                 thumb.Request(false);
             }
             WaitForImages(thumbs);
             Expect(thumbs.Count(x => x.HasPreview) >= 4, "visible rows receive photo thumbnails");
+            if (clips != null)
+            {
+                var poster = thumbs.First(x => x.DataContext == list[6]);
+                list[6].SetSourceSize(poster.PixelWidth, poster.PixelHeight);
+            }
             Shot(ui, "library", 1270, 805);
             Shot(ui, "library-small", 974, 630);
             ui.Find<Button>("ThumbMode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Expect(thumbs.Where(x => x.DataContext is Media).All(x => x.Visibility == Visibility.Collapsed),
                 "disable auto thumbnails for slow storage");
             ui.Find<Button>("ThumbMode").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (clips == null) return;
+            var mixed = new List<Media> { list[6],
+                new Media(@"Z:\素材库\旅行\海角灯塔.mov", true, 119080960, date.AddDays(1)) };
+            mixed.AddRange(list.Skip(2).Take(4));
+            ui.SetResults(mixed, false, new ScanStats { Files = 6, Matches = 6, Videos = 2 });
+            ui.Find<Border>("PhotoJob").Visibility = Visibility.Collapsed;
+            ui.Find<Border>("VideoJob").Visibility = Visibility.Collapsed;
+            ui.Find<TextBlock>("ActivityText").Text = "扫描完成  ·  图片 4 张  ·  视频 2 个";
+            ui.ApplyTheme(true, false);
+            Shot(ui, "video-list", 1270, 805);
+            var mediaThumbs = Children<PreviewImage>(ui.Find<DataGrid>("Table")).ToArray();
+            foreach (var thumb in mediaThumbs)
+            {
+                var row = thumb.DataContext as Media;
+                if (row == null) continue;
+                int i = mixed.IndexOf(row);
+                thumb.SourcePath = row.Video ? clips[i] : samples[i];
+                thumb.Request(false);
+            }
+            WaitForImages(mediaThumbs);
+            foreach (var thumb in mediaThumbs)
+            {
+                var row = thumb.DataContext as Media;
+                if (row != null && row.Video) row.SetSourceSize(thumb.PixelWidth, thumb.PixelHeight);
+            }
+            Expect(mixed[0].Resolution == "1280×720" && mixed[1].Resolution == "540×960" &&
+                mediaThumbs.Count(x => x.HasPreview) == 6, "real landscape and portrait posters in dark mode");
+            Shot(ui, "video-list", 1270, 805);
+            Shot(ui, "video-small", 974, 630);
+            ui.ApplyTheme(false, false);
         }
 
         static void TestLargeView()

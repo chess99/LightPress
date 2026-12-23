@@ -14,6 +14,10 @@ namespace LightPress
         const int CacheBudget = 12 * 1024 * 1024;
         static readonly SemaphoreSlim LargeDecode = new SemaphoreSlim(1, 1);
         static readonly Lane Thumbnails = new Lane(2, 64);
+        // Slow video seeks must not consume the workers used by photos or
+        // explicit previews. Only the current viewport can request posters.
+        static readonly Lane VideoThumbnails = new Lane(2, 32);
+        static readonly Lazy<VideoEncoder> VideoTools = new Lazy<VideoEncoder>(() => new VideoEncoder());
         static readonly Lane Detail = new Lane(1, 4);
         static readonly LinkedList<Result> RecentlyUsed = new LinkedList<Result>();
         static readonly Dictionary<string, LinkedListNode<Result>> Cached =
@@ -24,8 +28,18 @@ namespace LightPress
         {
             internal BitmapSource Bitmap;
             internal int Width, Height;
+            internal long Length;
+            internal DateTime Modified;
             internal string Error, Key;
             internal int Cost { get { return Bitmap.PixelWidth * Bitmap.PixelHeight * 4; } }
+
+            internal void PublishSize(Media row, string path)
+            {
+                if (row == null || row.Excluded || row.Bytes != Length || row.ModifiedUtc != Modified ||
+                    !String.Equals(MediaPaths.Plain(path), MediaPaths.Plain(row.OriginalPath), StringComparison.OrdinalIgnoreCase))
+                    return;
+                row.SetSourceSize(Width, Height);
+            }
         }
 
         sealed class Job
@@ -84,36 +98,39 @@ namespace LightPress
                     if (job.Token.IsCancellationRequested) continue;
                     Result result;
                     try { result = job.Load(); }
-                    catch (OperationCanceledException) { continue; }
+                    catch (OperationCanceledException) { result = new Result { Error = "预览超时，请重试。" }; }
                     catch (Skip ex) { result = new Result { Error = ex.Message }; }
-                    catch (UnauthorizedAccessException) { result = new Result { Error = "没有读取此图片的权限。" }; }
+                    catch (UnauthorizedAccessException) { result = new Result { Error = "没有读取此文件的权限。" }; }
                     catch (IOException) { result = new Result { Error = "文件不可用，请检查文件位置或网络连接。" }; }
-                    catch (Exception) { result = new Result { Error = "图片损坏或缺少相应的系统解码器。" }; }
+                    catch (Exception) { result = new Result { Error = "文件损坏或缺少相应的解码器。" }; }
                     if (!job.Token.IsCancellationRequested) job.Deliver(result);
                 }
             }
         }
 
         internal static void Enqueue(string path, int size, DateTime stamp, bool refresh,
-                                     CancellationToken token, Action<Result> onReady)
+                                     CancellationToken token, Action<Result> onReady,
+                                     bool video = false, bool dimensionsOnly = false)
         {
-            var lane = size <= ThumbLimit ? Thumbnails : Detail;
-            lane.Add(new Job { Token = token, Deliver = onReady, Load = () => Load(path, size, stamp, refresh, token) });
+            var lane = size > ThumbLimit ? Detail : video ? VideoThumbnails : Thumbnails;
+            lane.Add(new Job { Token = token, Deliver = onReady,
+                Load = () => Load(path, size, stamp, refresh, token, video, dimensionsOnly) });
         }
 
-        internal static Result Load(string path, int size, DateTime stamp, bool refresh, CancellationToken token)
+        internal static Result Load(string path, int size, DateTime stamp, bool refresh, CancellationToken token,
+                                    bool video = false, bool dimensionsOnly = false)
         {
             token.ThrowIfCancellationRequested();
             size = Math.Max(8, Math.Min(MaxEdge, size));
             string io = MediaPaths.ForIO(path);
             var info = new FileInfo(io);
             if (!info.Exists || (info.Attributes & Scanner.Unsafe) != 0)
-                throw new Skip("图片已移动、离线或不可访问。");
-            var row = new Media(info, false);
+                throw new Skip("文件已移动、离线或不可访问。");
+            var row = new Media(info, video);
             string key = null;
-            if (size <= ThumbLimit)
+            if (!dimensionsOnly && size <= ThumbLimit)
             {
-                key = path + "\0" + size + ":" + stamp.Ticks + ":" + row.Bytes + ":" + row.ModifiedUtc.Ticks;
+                key = (video ? "V" : "P") + path + "\0" + size + ":" + stamp.Ticks + ":" + row.Bytes + ":" + row.ModifiedUtc.Ticks;
                 lock (RecentlyUsed)
                 {
                     LinkedListNode<Result> hit;
@@ -127,21 +144,30 @@ namespace LightPress
             }
 
             Result result;
-            using (var file = new FileStream(io, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 65536))
+            if (video) result = LoadVideo(row, size, VideoTools.Value, dimensionsOnly, token);
+            else if (dimensionsOnly)
             {
-                FastPhotoHeader.CheckHandleSource(file, row);
-                var frame = Photo.ReadFrame(file, BitmapCacheOption.None, token);
-                int width = frame.PixelWidth, height = frame.PixelHeight;
-                long pixels = (long)width * height;
-            Photo.CheckSize(width, height);
-                bool heavy = pixels > 16000000;
-                if (heavy) LargeDecode.Wait(token);
-                try { result = Decode(frame, size, token); }
-                finally { if (heavy) LargeDecode.Release(); }
-                token.ThrowIfCancellationRequested();
-                FastPhotoHeader.CheckHandleSource(file, row);
+                var picture = PhotoFacts.Read(row, token);
+                result = new Result { Width = picture.Width, Height = picture.Height };
             }
-            if (key != null)
+            else
+            {
+                try { result = LoadPhoto(row, size, token); }
+                catch (Skip error)
+                {
+                    // A missing WIC codec need not prevent a header-only size,
+                    // for example for WebP on an older Windows installation.
+                    int width, height;
+                    token.ThrowIfCancellationRequested();
+                    Processor.CheckSource(row);
+                    if (!FastPhotoHeader.TryReadDimensions(row.Source, out width, out height)) throw;
+                    result = new Result { Width = width, Height = height, Error = error.Message };
+                }
+            }
+            result.Length = row.Bytes;
+            result.Modified = row.ModifiedUtc;
+            token.ThrowIfCancellationRequested();
+            if (key != null && result.Bitmap != null)
             {
                 lock (RecentlyUsed)
                 {
@@ -163,6 +189,65 @@ namespace LightPress
                     }
                 }
             }
+            return result;
+        }
+
+        static Result LoadPhoto(Media row, int size, CancellationToken token)
+        {
+            using (var file = new FileStream(MediaPaths.ForIO(row.Source), FileMode.Open, FileAccess.Read,
+                                             FileShare.ReadWrite | FileShare.Delete, 65536))
+            {
+                FastPhotoHeader.CheckHandleSource(file, row);
+                var frame = Photo.ReadFrame(file, BitmapCacheOption.None, token);
+                int width = frame.PixelWidth, height = frame.PixelHeight;
+                Photo.CheckSize(width, height);
+                bool heavy = (long)width * height > 16000000;
+                if (heavy) LargeDecode.Wait(token);
+                Result result;
+                try { result = Decode(frame, size, token); }
+                finally { if (heavy) LargeDecode.Release(); }
+                token.ThrowIfCancellationRequested();
+                FastPhotoHeader.CheckHandleSource(file, row);
+                return result;
+            }
+        }
+
+        internal static Result LoadVideo(Media row, int size, VideoEncoder tools, bool dimensionsOnly, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            Processor.CheckSource(row);
+            var result = new Result();
+            VideoFacts facts = null;
+            try
+            {
+                // Resolve the display matrix from the original container. The
+                // scaled PNG dimensions must never become the source dimensions.
+                facts = tools.PreviewFacts(row, dimensionsOnly, token);
+            }
+            catch (Exception ex)
+            {
+                token.ThrowIfCancellationRequested();
+                if (!(ex is Skip || ex is IOException || ex is InvalidDataException || ex is TimeoutException ||
+                      ex is System.ComponentModel.Win32Exception)) throw;
+            }
+            if (facts != null) { result.Width = facts.Width; result.Height = facts.Height; }
+            if (!dimensionsOnly)
+            {
+                try
+                {
+                    using (var frame = tools.Poster(row.Source, token, size, facts == null ? 0 : facts.Seconds))
+                    {
+                        token.ThrowIfCancellationRequested();
+                        var png = new PngBitmapDecoder(frame, BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnLoad);
+                        result.Bitmap = Decode(png.Frames[0], size, token).Bitmap;
+                    }
+                }
+                catch (Skip ex) { result.Error = ex.Message; }
+                catch (InvalidDataException) { result.Error = "无法从视频中读取画面。"; }
+                catch (System.ComponentModel.Win32Exception) { result.Error = "无法启动 FFmpeg，请检查安装目录。"; }
+            }
+            token.ThrowIfCancellationRequested();
+            Processor.CheckSource(row);
             return result;
         }
 

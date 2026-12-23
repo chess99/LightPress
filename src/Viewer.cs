@@ -134,7 +134,7 @@ namespace LightPress
                 previewRow = null;
             };
             image.PreviewChanged += (s,e) => {
-                if (previewRow != null && image.HasPreview)
+                if (previewRow != null && !previewRow.Video && image.HasPreview)
                 {
                     var bmp = image.Source as System.Windows.Media.Imaging.BitmapSource;
                     if (bmp != null)
@@ -182,15 +182,19 @@ namespace LightPress
         {
             if (viewer == null) return;
             var img = Viewer<PreviewImage>("FullImage");
-            if (!img.HasPreview || img.PixelHeight == 0 || img.PixelWidth == 0) return;
+            if (!img.HasPreview) return;
+            var bitmap = img.Source as System.Windows.Media.Imaging.BitmapSource;
+            if (bitmap == null) return;
+            int width = img.PixelWidth > 0 ? img.PixelWidth : bitmap.PixelWidth;
+            int height = img.PixelHeight > 0 ? img.PixelHeight : bitmap.PixelHeight;
             var scroll = Viewer<ScrollViewer>("Viewport");
             zoom = Math.Max(1, Math.Min(8, factor));
             double w = Math.Max(1, scroll.ActualWidth), h = Math.Max(1, scroll.ActualHeight);
-            double scale = Math.Min(w / img.PixelWidth, h / img.PixelHeight) * zoom;
+            double scale = Math.Min(w / width, h / height) * zoom;
             double x = (scroll.HorizontalOffset + w / 2) / Math.Max(w, img.ActualWidth);
             double y = (scroll.VerticalOffset + h / 2) / Math.Max(h, img.ActualHeight);
-            img.Width = img.PixelWidth * scale;
-            img.Height = img.PixelHeight * scale;
+            img.Width = width * scale;
+            img.Height = height * scale;
             img.Cursor = zoom > 1 ? Cursors.SizeAll : Cursors.Hand;
             scroll.ScrollToHorizontalOffset(Math.Max(0, img.Width * x - w / 2));
             scroll.ScrollToVerticalOffset(Math.Max(0, img.Height * y - h / 2));
@@ -203,14 +207,16 @@ namespace LightPress
         {
             if (viewer == null || previewRow == null) return;
             var img = Viewer<PreviewImage>("FullImage");
-            bool ok = img.HasPreview && !previewRow.Video;
+            bool ok = img.HasPreview;
             Viewer<StackPanel>("LoadState").Visibility = ok ? Visibility.Collapsed : Visibility.Visible;
             Viewer<StackPanel>("ZoomTools").Visibility = ok ? Visibility.Visible : Visibility.Collapsed;
-            Viewer<Button>("Retry").Visibility = !previewRow.Video && img.ErrorText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            Viewer<TextBlock>("LoadText").Text = previewRow.Video ?
-                (previewRow.Facts == null ? "视频  ·  " + previewRow.AttributesLine : previewRow.Facts.Format + "\n" + previewRow.Rate + " Mb/s") :
-                (img.ErrorText.Length > 0 ? img.ErrorText : "正在加载预览…");
-            Viewer<TextBlock>("Dimensions").Text = ok ? img.PixelWidth + " × " + img.PixelHeight : "";
+            Viewer<Button>("Retry").Visibility = img.ErrorText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            Viewer<TextBlock>("LoadText").Text = img.ErrorText.Length > 0 ?
+                img.ErrorText + (previewRow.Video ? "\n" + previewRow.AttributesLine : "") :
+                previewRow.Video ? "正在读取视频帧…" : "正在加载预览…";
+            string dimensions = img.PixelWidth > 0 && img.PixelHeight > 0
+                ? img.PixelWidth + " × " + img.PixelHeight : "";
+            Viewer<TextBlock>("Dimensions").Text = ok ? (previewRow.Video ? "视频帧  " : "") + dimensions : "";
             if (ok) ZoomTo(zoom);
         }
 
@@ -339,7 +345,8 @@ namespace LightPress
             Viewer<CheckBox>("Mark").IsEnabled = !saving && row.CanSelect;
             Viewer<Button>("ExcludePreview").IsEnabled = !saving;
             RefreshPreviewPosition();
-            Viewer<TextBlock>("PreviewFacts").Text = row.Size + "   ·   " + Path.GetExtension(row.Name).TrimStart('.').ToUpperInvariant() +
+            Viewer<TextBlock>("PreviewFacts").Text = row.Size + "   ·   " + (row.Video && row.Facts != null ?
+                row.Facts.Format + "   ·   " + row.Rate + " Mb/s" : Path.GetExtension(row.Name).TrimStart('.').ToUpperInvariant()) +
                 "   ·   " + row.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd  HH:mm:ss") +
                 (row.Output == null ? "" : "   →   " + row.NewSize);
             bool hasSavings = HasPositiveSavings(row);

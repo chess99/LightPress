@@ -297,7 +297,7 @@ namespace LightPress
             return info;
         }
 
-        Info Probe(string path, CancellationToken token)
+        Info Probe(string path, CancellationToken token, bool preview = false)
         {
             if (ffprobe == null) throw new Skip("未找到 ffprobe.exe，无法读取视频信息。");
             string ini;
@@ -306,10 +306,10 @@ namespace LightPress
             {
                 using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    timeout.CancelAfter(TimeSpan.FromSeconds(preview ? 5 : 30));
                     try
                     {
-                        ini = Execute(ffprobe, "-v error" + Input +
+                        ini = Execute(ffprobe, "-v error" + Input + (preview ? " -select_streams V:0" : "") +
                             " -of ini -show_entries format=duration:stream=codec_type,codec_name,pix_fmt,width,height,nb_frames,color_transfer,bit_rate,avg_frame_rate:stream_side_data=rotation -i " +
                             Quote(path), timeout.Token);
                     }
@@ -323,11 +323,13 @@ namespace LightPress
             finally { probeLimit.Release(); }
             Info info = ParseIniInfo(ini);
             string duration;
-            if (info == null || info.streams == null || info.format == null ||
-                !info.format.TryGetValue("duration", out duration) ||
+            if (info.format == null || !info.format.TryGetValue("duration", out duration) ||
                 !double.TryParse(duration, NumberStyles.Float, Invariant, out info.Duration) ||
                 !(info.Duration > 0) || Double.IsInfinity(info.Duration))
-                throw new InvalidDataException("无法读取视频时长。");
+            {
+                if (!preview) throw new InvalidDataException("无法读取视频时长。");
+                info.Duration = 0;
+            }
             if (info.streams.Count(s => s.codec_type == "video") != 1)
                 throw new Skip("没有视频轨或包含多路画面、封面，已跳过。");
             return info;
@@ -337,6 +339,16 @@ namespace LightPress
         {
             var info = Probe(MediaPaths.ForIO(row.Source), token);
             return Facts(info, row.Bytes);
+        }
+
+        // Posters use the first moving stream, even in a file with attached art.
+        // The normal compression probe keeps its stricter single-track policy.
+        internal VideoFacts PreviewFacts(Media row, bool headersOnly, CancellationToken token)
+        {
+            VideoFacts facts;
+            if (FastVideoHeader.TryRead(row.Source, row.Bytes, token, out facts)) return facts;
+            if (headersOnly || !CanProbe) return null;
+            return Facts(Probe(MediaPaths.ForIO(row.Source), token, true), row.Bytes);
         }
 
         internal VideoFacts ReadFacts(Media row, CancellationToken token)
@@ -363,7 +375,7 @@ namespace LightPress
             bool swap = track.Rotation % 180 != 0;
             long rate;
             bool total = !Int64.TryParse(track.bit_rate, NumberStyles.Integer, Invariant, out rate) || rate <= 0;
-            if (total) rate = (long)Math.Round(bytes * 8.0 / info.Duration);
+            if (total) rate = info.Duration > 0 ? (long)Math.Round(bytes * 8.0 / info.Duration) : 0;
             string[] fps = (track.avg_frame_rate ?? "").Split('/');
             double num, den;
             double frames = fps.Length == 2 && double.TryParse(fps[0], NumberStyles.Integer, Invariant, out num) &&
@@ -554,19 +566,44 @@ namespace LightPress
             };
         }
 
-        internal Stream Poster(string file, CancellationToken token)
+        internal Stream Poster(string file, CancellationToken token, int maxEdge = 480, double duration = 0)
         {
-            if (ffmpeg == null) throw new Skip("需要 FFmpeg。");
+            if (ffmpeg == null) throw new Skip("视频缩略图需要本机的 ffmpeg.exe。");
+            int edge = Math.Min(2048, Math.Max(8, maxEdge));
+            // Skip a typical fade-in without decoding the whole introduction.
+            // Uppercase V excludes embedded cover art. FFmpeg applies rotation
+            // before the scale filter, so portrait frames stay upright.
+            double seek = duration > 0 ? Math.Min(5, duration * .12) : 1;
+            string size = edge.ToString(Invariant);
+            string tail = " -i " + Quote(MediaPaths.ForIO(file)) +
+                " -map 0:V:0 -an -sn -dn -frames:v 1 -filter_threads 1" +
+                " -vf \"scale='min(iw," + size + ")':'min(ih," + size + ")':force_original_aspect_ratio=decrease,setsar=1\"" +
+                " -threads:v 1 -c:v png -f image2pipe pipe:1";
             var output = new MemoryStream();
-            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            try
             {
-                timeout.CancelAfter(12000);
-                Execute(ffmpeg, Cli + Input + " -threads 2 -i " + Quote(MediaPaths.ForIO(file)) +
-                    " -map 0:v:0 -an -frames:v 1 -vf scale=480:300:force_original_aspect_ratio=decrease -c:v png -f image2pipe pipe:1",
-                    timeout.Token, null, output);
+                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    timeout.CancelAfter(edge <= 256 ? 6000 : 12000);
+                    string prefix = Cli + Input + " -threads 2";
+                    if (seek > .05)
+                    {
+                        try { Execute(ffmpeg, prefix + " -ss " + Seconds(seek) + tail, timeout.Token, null, output); }
+                        catch (InvalidDataException) { output.SetLength(0); }
+                    }
+                    if (output.Length == 0) Execute(ffmpeg, prefix + tail, timeout.Token, null, output);
+                    if (output.Length == 0) throw new Skip("未找到可解码的视频帧。");
+                }
+                output.Position = 0;
+                return output;
             }
-            output.Position = 0;
-            return output;
+            catch (OperationCanceledException)
+            {
+                output.Dispose();
+                token.ThrowIfCancellationRequested();
+                throw new Skip("视频抽帧超时，请重试。");
+            }
+            catch { output.Dispose(); throw; }
         }
 
         internal static int[] Fit(int width, int height, int limit)

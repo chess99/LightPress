@@ -64,22 +64,47 @@ namespace LightPress
         public long Bytes { get; private set; }
         public DateTime ModifiedUtc { get; private set; }
         public string FileFormat { get; private set; }
+        // A thumbnail provides the original display size, not a complete screening
+        // result. Keep it separate so scrolling cannot change BPP or peer groups.
+        int sourceWidth, sourceHeight;
+        void DisplaySize(out int width, out int height)
+        {
+            // Read references once: a background sort may race a metadata refresh.
+            var photo = Picture;
+            var video = Facts;
+            if (photo != null) { width = photo.Width; height = photo.Height; }
+            else if (video != null && video.Width > 0 && video.Height > 0)
+            { width = video.Width; height = video.Height; }
+            else { width = sourceWidth; height = sourceHeight; }
+        }
         public long PixelCount
         {
             get
             {
-                var picture = Picture;
-                var facts = Facts;
-                return picture != null ? picture.Pixels : facts == null ? 0 : (long)facts.Width * facts.Height;
+                int w, h;
+                DisplaySize(out w, out h);
+                return (long)w * h;
             }
         }
         public string Resolution
         {
             get
             {
-                if (Picture != null) return Picture.Width + "×" + Picture.Height;
-                return Facts == null ? "—" : Facts.Width + "×" + Facts.Height;
+                int w, h;
+                DisplaySize(out w, out h);
+                if (w > 0 && h > 0) return w + "×" + h;
+                return PictureError != null || ProbeError != null ? "读取失败" : "—";
             }
+        }
+
+        internal void SetSourceSize(int width, int height)
+        {
+            if (width <= 0 || height <= 0 || (width == sourceWidth && height == sourceHeight)) return;
+            sourceWidth = width;
+            sourceHeight = height;
+            Notify("Resolution");
+            Notify("PixelCount");
+            Notify("AttributesLine");
         }
 
         // A measured or sampled saving supersedes weaker screening signals.
@@ -121,7 +146,7 @@ namespace LightPress
         public string Name { get; private set; }
         public string Folder { get; private set; }
         public string OriginalPath { get { return Backup ?? MediaPaths.ForIO(Source); } }
-        public string ThumbnailPath { get { return Video ? null : OriginalPath; } }
+        public string ThumbnailPath { get { return OriginalPath; } }
         public string FolderLabel
         {
             get
@@ -136,7 +161,7 @@ namespace LightPress
             get
             {
                 if (Facts != null || Picture != null || (Analysis != null && Analysis.PhotoInfo != null)) return Subtitle;
-                return Path.GetExtension(Name).TrimStart('.').ToUpperInvariant() + "  ·  " +
+                return (PixelCount > 0 ? Resolution + "  ·  " : "") + FileFormat + "  ·  " +
                     ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
             }
         }
@@ -263,6 +288,11 @@ namespace LightPress
         {
             Analysis = result;
             if (result.Video != null) { Facts = result.Video; ProbeError = null; }
+            if (result.PhotoWidth > 0 && result.PhotoHeight > 0)
+            {
+                sourceWidth = result.PhotoWidth;
+                sourceHeight = result.PhotoHeight;
+            }
             Notify("");
         }
 

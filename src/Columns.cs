@@ -51,11 +51,11 @@ namespace LightPress
             bool photos = c.withPhoto > 0 || (photoRead != null && c.photos > 0);
             bool movies = c.withRate > 0 || mediaType == 2 || (videoRead != null && c.videos > 0);
             if (c.visibleAnalysis) reserve("ReviewOrder");
+            reserve("PixelCount");
             if (photos) reserve("DensityRatio");
             if (movies) reserve("BitsPerSecond");
             reserve("Priority");
             if (photos) reserve("PixelBits");
-            reserve("PixelCount");
             reserve("FileFormat");
             if (showAllColumns)
                 foreach (string field in fields.Keys) reserve(field);
