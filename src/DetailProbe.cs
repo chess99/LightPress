@@ -229,6 +229,30 @@ namespace LightPress
             public string Area { get; set; }
             public string Ssim { get; set; }
             public string Edges { get; set; }
+
+            public double SsimValue
+            {
+                get
+                {
+                    double v;
+                    return double.TryParse(Ssim, NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                        ? Math.Max(0, Math.Min(1, v)) : 0;
+                }
+            }
+            public double EdgesValue
+            {
+                get
+                {
+                    double v;
+                    string s = (Edges ?? "").TrimEnd('%');
+                    return double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v)
+                        ? Math.Max(0, Math.Min(100, v)) : 0;
+                }
+            }
+            public double SsimBarWidth { get { return Math.Round(SsimValue * 52, 1); } }
+            public double EdgesBarWidth { get { return Math.Round(EdgesValue / 100.0 * 52, 1); } }
+            public bool SsimHigh { get { return SsimValue >= 0.985; } }
+            public bool EdgesHigh { get { return EdgesValue >= 82.0; } }
         }
 
         internal Comparison[] Comparisons()

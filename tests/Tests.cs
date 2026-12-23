@@ -53,6 +53,9 @@ namespace LightPress
                 win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  预计可省 ≥5% 的有 3 项，收益低 1 项";
                 Shot(win, "results", 1270, 805);
                 Shot(win, "compact", 974, 630);
+                win.ApplyTheme(true, false);
+                Shot(win, "dark", 1270, 805);
+                win.ApplyTheme(false, false);
                 Console.WriteLine("PASS WPF layouts");
                 RunCore();
                 CheckWindow(Path.GetFullPath("dist/LightPress.exe"));

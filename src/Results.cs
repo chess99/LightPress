@@ -17,10 +17,11 @@ namespace LightPress
         sealed class Counts
         {
             public int selected, visible, available, tested, good, done;
+            public int allReview, allGood, allDone;
             public int videos, selectedVideos, withRate, photos, selectedPhotos, withPhoto, largePhotos;
             public int flagged, sizeMatches;
             public bool hasAnalysis, visibleAnalysis, hasSizes;
-            public long bytes, saved;
+            public long bytes, saved, testedBytes;
 
             public void Select(Media row)
             {
@@ -30,6 +31,7 @@ namespace LightPress
                 if (row.Status == State.Recommended || row.Status == State.LittleGain)
                 {
                     tested += delta;
+                    testedBytes += delta * row.Bytes;
                     saved += delta * Math.Max(row.Bytes - row.After, 0);
                 }
                 if (!row.InView) return;
@@ -79,7 +81,17 @@ namespace LightPress
                 if (row.Excluded) continue;
                 if (row.Status == State.Saved) c.done++;
                 if (row.Analysis != null) c.hasAnalysis = true;
-                if (row.Meets(minPhoto, minVideo)) c.sizeMatches++;
+                bool meetsSize = row.Meets(minPhoto, minVideo);
+                if (meetsSize)
+                {
+                    c.sizeMatches++;
+                    if (query.Length == 0 || row.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        if (row.Status == State.Saved) c.allDone++;
+                        if (row.Status == State.Recommended) c.allGood++;
+                        if (row.CanSelect && row.ForReview) c.allReview++;
+                    }
+                }
                 if (row.InView)
                 {
                     if (row.Analysis != null) c.visibleAnalysis = true;
@@ -111,6 +123,9 @@ namespace LightPress
             Show("PickLarge", c.largePhotos > 0 && photoRead == null);
             Btn("PickLarge").Content = "只选偏大图片 (" + c.largePhotos.ToString("N0") + ")";
             Show("ReviewFilter", c.hasAnalysis || filter == 5);
+            Find<RadioButton>("ReviewFilter").Content = TabLabel("待复核", c.allReview);
+            Find<RadioButton>("GoodFilter").Content = TabLabel("可省 ≥5%", c.allGood);
+            Find<RadioButton>("DoneFilter").Content = TabLabel("已完成", c.allDone);
             foreach (var col in table.Columns)
             {
                 bool show;
@@ -124,9 +139,11 @@ namespace LightPress
                 }
                 col.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             }
-            Show("NoMatches", rows.Count > 0 && view.Count == 0);
+            bool noMatch = rows.Count > 0 && view.Count == 0;
+            Show("NoMatchesBox", noMatch);
+            Show("NoMatchesReset", noMatch && total > 0);
             Text("NoMatches").Text = total == 0 ? "当前结果已全部排除，可在「排除目录」中恢复" :
-                c.sizeMatches == 0 ? "当前类型或大小条件下没有结果，点击「显示全部」可清除筛选" :
+                c.sizeMatches == 0 ? "当前类型或大小条件下没有结果" :
                 query.Length > 0 ? "没有找到匹配的文件，试试其他关键词" :
                 filter == 3 ? "试压后，预计节省至少 5% 的文件会显示在这里" :
                 filter == 4 ? "压缩完成的文件会显示在这里" :
@@ -137,6 +154,12 @@ namespace LightPress
             PaintSelection();
         }
 
+        static string TabLabel(string title, int count)
+        {
+            if (count <= 0) return title;
+            return title + " " + (count > 999 ? "999+" : count.ToString());
+        }
+
         void PaintSelection()
         {
             var c = counts;
@@ -145,9 +168,23 @@ namespace LightPress
             Text("Selection").Text = "已选 " + c.selected.ToString("N0") + " 项  ·  " + Display.Size(c.bytes) +
                 (c.selected == c.visible ? "" : "  （含隐藏 " + (c.selected - c.visible) + " 项）");
             Text("Selection").ToolTip = Text("Selection").Text;
-            Text("Summary").Text = c.tested > 0 ? "预计减小 " + Display.Size(Math.Max(c.saved, 0)) +
-                (c.tested == c.selected ? "" : "  ·  已试压 " + c.tested + " 项") :
-                (c.done > 0 && c.selected == 0 ? "点击行尾的 ··· 查看文件位置" : "单击缩略图预览，勾选文件后处理");
+            var summary = Text("Summary");
+            if (c.tested > 0)
+            {
+                long reclaimed = Math.Max(c.saved, 0);
+                int pctNum = c.testedBytes > 0 && reclaimed > 0
+                    ? (int)Math.Floor(reclaimed * 100.0 / c.testedBytes)
+                    : 0;
+                string pct = pctNum > 0 ? " (-" + pctNum + "%)" : "";
+                summary.Text = "预计减小 " + Display.Size(reclaimed) + pct +
+                    (c.tested == c.selected ? "" : "  ·  已试压 " + c.tested + " 项");
+                summary.SetResourceReference(TextBlock.ForegroundProperty, reclaimed > 0 ? "SaveText" : "Sub");
+            }
+            else
+            {
+                summary.Text = c.done > 0 && c.selected == 0 ? "点击行尾的 ··· 查看文件位置" : "单击缩略图预览，勾选文件后处理";
+                summary.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
+            }
             ConfigureTargetButton("Rates", "读取码率", " 个视频", c.videos, c.selectedVideos);
             ConfigureTargetButton("ScreenPhotos", "图片初筛", " 张图片", c.photos, c.selectedPhotos);
             SetEnabled("Rates", videoRead == null && !projecting && !saving && !scanning);

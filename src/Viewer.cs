@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -17,6 +18,12 @@ namespace LightPress
         Media previewRow;
         double zoom = 1;
         bool outputShown;
+        bool peekingOriginal;
+        int peekGeneration;
+        CancellationTokenSource peekCts;
+        System.Windows.Media.Imaging.BitmapSource cachedOriginalBmp, cachedOutputBmp;
+        Media cachedForRow;
+        string cachedOrigKey, cachedOutKey;
         T Viewer<T>(string name) where T : class { return (T)viewer.FindName(name); }
 
         static Window LoadWindow(string resource)
@@ -61,20 +68,21 @@ namespace LightPress
             viewer.Height = Math.Min(viewer.Height, SystemParameters.WorkArea.Height);
             var image = Viewer<PreviewImage>("FullImage");
             var scroll = Viewer<ScrollViewer>("Viewport");
-            Viewer<CheckBox>("Mark").Style = (Style)Window.FindResource(typeof(CheckBox));
-            Viewer<Button>("ExcludePreview").Style = (Style)Window.FindResource("Flat");
+            Viewer<CheckBox>("Mark").Style = (Style)Application.Current.FindResource(typeof(CheckBox));
+            Viewer<Button>("ExcludePreview").Style = (Style)Application.Current.FindResource("Flat");
             Viewer<Button>("ExcludePreview").Click += (s,e) => ChangeRule(previewRow.Folder, true, true);
-            foreach (var name in new[] { "Previous", "Next", "Smaller", "Bigger", "Fit", "CopyPath", "Locate",
-                "Retry", "ShowOriginal", "ShowOutput" })
-                Viewer<Button>(name).Style = (Style)Window.FindResource(typeof(Button));
+            foreach (var name in new[] { "Previous", "Next", "Smaller", "Bigger", "Fit", "CopyPath", "Locate", "Retry" })
+                Viewer<Button>(name).Style = (Style)Application.Current.FindResource(typeof(Button));
+            Viewer<Button>("ShowOriginal").Style = (Style)Application.Current.FindResource("SegmentBtn");
+            Viewer<Button>("ShowOutput").Style = (Style)Application.Current.FindResource("SegmentBtn");
             Viewer<Button>("Previous").Click += (s,e) => StepPreview(-1);
             Viewer<Button>("Next").Click += (s,e) => StepPreview(1);
             Viewer<Button>("Smaller").Click += (s,e) => ZoomTo(zoom / 1.4);
             Viewer<Button>("Bigger").Click += (s,e) => ZoomTo(zoom * 1.4);
             Viewer<Button>("Fit").Click += (s,e) => ZoomTo(1);
             Viewer<Button>("Retry").Click += (s,e) => { image.Reload(); PaintImage(); };
-            Viewer<Button>("ShowOriginal").Click += (s,e) => Preview(previewRow, false);
-            Viewer<Button>("ShowOutput").Click += (s,e) => Preview(previewRow, true);
+            Viewer<Button>("ShowOriginal").Click += (s,e) => { peekingOriginal = false; Preview(previewRow, false); };
+            Viewer<Button>("ShowOutput").Click += (s,e) => { peekingOriginal = false; Preview(previewRow, true); };
             Viewer<Button>("CopyPath").Click += (s,e) => {
                 if (!CopyPath(Viewer<TextBox>("FullPath").Text)) MessageBox.Show(viewer, "剪贴板暂不可用，请稍后重试。");
                 else Viewer<Button>("CopyPath").Content = "已复制";
@@ -86,13 +94,66 @@ namespace LightPress
                 if (e.Key == Key.Left || e.Key == Key.Right) { StepPreview(e.Key == Key.Left ? -1 : 1); e.Handled = true; }
                 else if (e.Key == Key.Space && previewRow != null && !saving)
                 { previewRow.Chosen = !previewRow.Chosen; e.Handled = true; }
+                else if (e.Key == Key.D0 || e.Key == Key.NumPad0) { ZoomTo(1); e.Handled = true; }
+                else if (e.Key == Key.D1 || e.Key == Key.NumPad1) { ZoomTo(2); e.Handled = true; }
+                else if (e.Key == Key.OemPlus || e.Key == Key.Add) { ZoomTo(zoom * 1.4); e.Handled = true; }
+                else if (e.Key == Key.OemMinus || e.Key == Key.Subtract) { ZoomTo(zoom / 1.4); e.Handled = true; }
+                else if (e.Key == Key.C && !e.IsRepeat && Keyboard.Modifiers == ModifierKeys.None &&
+                    outputShown && previewRow != null && !previewRow.Video && previewRow.Output != null)
+                {
+                    peekingOriginal = true;
+                    SwapInstantCompare(false);
+                    e.Handled = true;
+                }
+            };
+            viewer.PreviewKeyUp += (s, e) => {
+                if (e.Key == Key.C && peekingOriginal)
+                {
+                    peekingOriginal = false;
+                    SwapInstantCompare(true);
+                    e.Handled = true;
+                }
+            };
+            viewer.Deactivated += (s, e) => {
+                if (peekingOriginal)
+                {
+                    peekingOriginal = false;
+                    SwapInstantCompare(true);
+                }
             };
             viewer.Closed += (s,e) => {
+                CancelPeek();
                 image.SourcePath = null;
+                cachedOriginalBmp = null;
+                cachedOutputBmp = null;
+                cachedForRow = null;
+                cachedOrigKey = null;
+                cachedOutKey = null;
+                peekingOriginal = false;
                 viewer = null;
                 previewRow = null;
             };
-            image.PreviewChanged += (s,e) => PaintImage();
+            image.PreviewChanged += (s,e) => {
+                if (previewRow != null && image.HasPreview)
+                {
+                    var bmp = image.Source as System.Windows.Media.Imaging.BitmapSource;
+                    if (bmp != null)
+                    {
+                        cachedForRow = previewRow;
+                        if (outputShown && !peekingOriginal)
+                        {
+                            cachedOutputBmp = bmp;
+                            cachedOutKey = RowOutKey(previewRow);
+                        }
+                        else if (!outputShown)
+                        {
+                            cachedOriginalBmp = bmp;
+                            cachedOrigKey = RowOrigKey(previewRow);
+                        }
+                    }
+                }
+                if (!peekingOriginal) PaintImage();
+            };
             scroll.SizeChanged += (s,e) => ZoomTo(zoom);
             scroll.PreviewMouseWheel += (s,e) => {
                 if (!image.HasPreview) return;
@@ -170,13 +231,108 @@ namespace LightPress
             Viewer<Button>("Next").IsEnabled = index < view.Count - 1;
         }
 
+        static string RowOrigKey(Media row)
+        {
+            return (row.OriginalPath ?? "") + "|" + row.ModifiedUtc.Ticks;
+        }
+
+        static string RowOutKey(Media row)
+        {
+            return (row.Output ?? "") + "|" + row.After + "|" + row.ModifiedUtc.Ticks;
+        }
+
+        static bool HasPositiveSavings(Media row)
+        {
+            return row != null && (row.Status == State.Recommended || row.Status == State.Saved) &&
+                row.After > 0 && row.After < row.Bytes;
+        }
+
+        static string OutputHudText(Media row)
+        {
+            return "压缩后" + (HasPositiveSavings(row) ? " · 节省 " + row.Reduction : "") + " · 按住 C 对比原图";
+        }
+
+        void CancelPeek()
+        {
+            unchecked { peekGeneration++; }
+            if (peekCts != null)
+            {
+                peekCts.Cancel();
+                peekCts.Dispose();
+                peekCts = null;
+            }
+        }
+
+        void SwapInstantCompare(bool showOutput)
+        {
+            if (viewer == null || previewRow == null) return;
+            var img = Viewer<PreviewImage>("FullImage");
+            var hud = Viewer<Border>("CompareHud");
+            var hudText = Viewer<TextBlock>("CompareHudText");
+            if (showOutput)
+            {
+                CancelPeek();
+                if (cachedForRow == previewRow && cachedOutKey == RowOutKey(previewRow) && cachedOutputBmp != null)
+                {
+                    img.Source = cachedOutputBmp;
+                }
+                hudText.Text = OutputHudText(previewRow);
+                hud.Visibility = Visibility.Visible;
+                Viewer<Button>("ShowOriginal").Tag = null;
+                Viewer<Button>("ShowOutput").Tag = "Active";
+                return;
+            }
+
+            // Hold-C peek NEVER mutates img.SourcePath so PreviewImage stays bound to Output.
+            hudText.Text = "原图 · 松开 C 返回压缩后";
+            hud.Visibility = Visibility.Visible;
+            Viewer<Button>("ShowOriginal").Tag = "Active";
+            Viewer<Button>("ShowOutput").Tag = null;
+            string origKey = RowOrigKey(previewRow);
+            if (cachedForRow == previewRow && cachedOrigKey == origKey && cachedOriginalBmp != null)
+            {
+                img.Source = cachedOriginalBmp;
+                return;
+            }
+            CancelPeek();
+            int gen = peekGeneration;
+            var row = previewRow;
+            var cts = peekCts = new CancellationTokenSource();
+            var ui = viewer.Dispatcher;
+            PreviewLoader.Enqueue(row.ThumbnailPath, 2048, row.ModifiedUtc, false, cts.Token, res => {
+                if (ui.HasShutdownStarted || res.Bitmap == null) return;
+                ui.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, new Action(() => {
+                    if (viewer == null || gen != peekGeneration || previewRow != row || !peekingOriginal) return;
+                    cachedForRow = row;
+                    cachedOrigKey = origKey;
+                    cachedOriginalBmp = res.Bitmap;
+                    img.Source = res.Bitmap;
+                }));
+            });
+        }
+
         internal void Preview(Media row, bool output = false, bool refreshOnly = false)
         {
             if (row == null || row.Excluded || scanning) return;
             if (!refreshOnly) Interacted();
             bool opening = viewer == null;
             if (opening) { CreateViewer(); viewer.Owner = Window; }
+            CancelPeek();
+            peekingOriginal = false;
             if (previewRow != row) zoom = 1;
+            string origKey = RowOrigKey(row);
+            string outKey = RowOutKey(row);
+            if (cachedForRow != row || refreshOnly || cachedOrigKey != origKey)
+            {
+                cachedOriginalBmp = null;
+                cachedOrigKey = null;
+            }
+            if (cachedForRow != row || refreshOnly || cachedOutKey != outKey)
+            {
+                cachedOutputBmp = null;
+                cachedOutKey = null;
+            }
+            cachedForRow = row;
             previewRow = row;
             outputShown = output && row.Output != null;
             viewer.DataContext = row;
@@ -185,12 +341,20 @@ namespace LightPress
             RefreshPreviewPosition();
             Viewer<TextBlock>("PreviewFacts").Text = row.Size + "   ·   " + Path.GetExtension(row.Name).TrimStart('.').ToUpperInvariant() +
                 "   ·   " + row.ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd  HH:mm:ss") +
-                (row.Output == null ? "" : "   →   " + row.NewSize + "   ·   节省 " + row.Reduction);
+                (row.Output == null ? "" : "   →   " + row.NewSize);
+            bool hasSavings = HasPositiveSavings(row);
+            Viewer<Border>("SavingsBadge").Visibility = hasSavings ? Visibility.Visible : Visibility.Collapsed;
+            Viewer<TextBlock>("SavingsText").Text = hasSavings ? "节省 " + row.Reduction : "";
             bool compare = row.Output != null && !row.Video;
             Viewer<Button>("ShowOriginal").Visibility = Viewer<Button>("ShowOutput").Visibility =
                 compare ? Visibility.Visible : Visibility.Collapsed;
-            Viewer<Button>("ShowOriginal").IsEnabled = outputShown;
-            Viewer<Button>("ShowOutput").IsEnabled = !outputShown;
+            Viewer<Button>("ShowOriginal").Tag = outputShown ? null : "Active";
+            Viewer<Button>("ShowOutput").Tag = outputShown ? "Active" : null;
+            Viewer<Border>("CompareHud").Visibility = compare ? Visibility.Visible : Visibility.Collapsed;
+            if (compare)
+                Viewer<TextBlock>("CompareHudText").Text = outputShown
+                    ? OutputHudText(row)
+                    : "原图 · 点击「压缩后」对比";
             Viewer<Button>("CopyPath").Content = "复制路径";
             Viewer<TextBlock>("PathLabel").Text = outputShown ? "压缩后路径" : row.Backup != null ? "原件备份路径" : "原路径";
             Viewer<TextBox>("FullPath").Text = MediaPaths.Plain(outputShown ? row.Output : row.OriginalPath);

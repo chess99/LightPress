@@ -58,6 +58,7 @@ namespace LightPress
         readonly PropertyChangedEventHandler selectionChanged;
         readonly TextBox search;
         readonly DispatcherTimer searchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        readonly DispatcherTimer dropWatchdog = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(160) };
         List<Media> rows = new List<Media>();
         ListCollectionView view;
         bool updating, closeAfterStop;
@@ -73,20 +74,20 @@ namespace LightPress
         bool On(string name) { return Find<ToggleButton>(name).IsChecked == true; }
         void Show(string name, bool show) { Find<UIElement>(name).Visibility = show ? Visibility.Visible : Visibility.Collapsed; }
         void SetEnabled(string name, bool enabled) { Find<UIElement>(name).IsEnabled = enabled; }
-        static Brush Color(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
         void Notice(string message) { MessageBox.Show(Window, message, "轻压", MessageBoxButton.OK, MessageBoxImage.Information); }
 
         internal Window AnalysisDialog(Media row)
         {
-            Window dialog;
-            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Review.xaml"))
-                dialog = (Window)XamlReader.Load(stream);
+            var dialog = LoadWindow("Review.xaml");
             var finding = row.Analysis;
             dialog.Icon = Window.Icon;
+            var pill = (Border)dialog.FindName("VerdictPill");
+            var pillText = (TextBlock)dialog.FindName("VerdictText");
+            pill.SetResourceReference(Border.BackgroundProperty, finding.Review ? "WarnBg" : "SubtleBg");
+            pillText.SetResourceReference(TextBlock.ForegroundProperty, finding.Review ? "WarnStrongText" : "Sub");
             dialog.DataContext = new {
                 FileName = row.Name, Metadata = row.Size + "   ·   " + (finding.PhotoInfo ?? row.Subtitle),
                 InfoTip = row.Video ? row.Source : "图片 bpp 按文件位数除以像素总数计算",
-                TagColor = finding.Review ? "#FFF1DD" : "#F1F1F4", TagText = finding.Review ? "#93511D" : "#555465",
                 Label = finding.Label, Explanation = finding.Report, Detail = finding.Detail,
                 Scores = finding.Comparisons,
                 ScoreVisibility = finding.Comparisons == null ? Visibility.Collapsed : Visibility.Visible,
@@ -109,20 +110,44 @@ namespace LightPress
         void ShowText(string title, string message)
         {
             var panel = new TextBox { Text = message, TextWrapping = TextWrapping.Wrap, IsReadOnly = true,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(21,16,21,16),
-                BorderThickness = new Thickness(0), FontFamily = Window.FontFamily, FontSize = 14 };
-            TextBlock.SetLineHeight(panel, 24);
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(20, 16, 20, 16),
+                BorderThickness = new Thickness(0), Height = double.NaN, VerticalContentAlignment = VerticalAlignment.Top,
+                FontFamily = Window.FontFamily, FontSize = 13.5 };
+            panel.Template = (ControlTemplate)XamlReader.Parse(
+                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='TextBox'>" +
+                "<Border Background='{TemplateBinding Background}'>" +
+                "<ScrollViewer Name='PART_ContentHost' Background='Transparent'/></Border></ControlTemplate>");
+            panel.SetResourceReference(TextBox.BackgroundProperty, "CardBg");
+            panel.SetResourceReference(TextBox.ForegroundProperty, "Ink");
+            TextBlock.SetLineHeight(panel, 23);
             var dialog = new Window { Title = title, Owner = Window, Width = Math.Min(650, Window.ActualWidth * .9),
                 Height = Math.Min(490, Window.ActualHeight * .9), WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Icon = Window.Icon, ShowInTaskbar = false, Content = panel };
+            dialog.SetResourceReference(Window.BackgroundProperty, "CardBg");
+            dialog.SetResourceReference(Window.ForegroundProperty, "Ink");
             dialog.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) dialog.Close(); };
             dialog.ShowDialog();
         }
 
+        internal void ApplyTheme(bool dark, bool persist = true)
+        {
+            Theme.Apply(dark, persist);
+            var icon = Find<System.Windows.Shapes.Path>("ThemeIcon");
+            if (icon != null)
+            {
+                icon.Data = Geometry.Parse(dark
+                    ? "M 8 3 A 5 5 0 1 0 8.01 3 M 8 0 V 1.6 M 8 14.4 V 16 M 0 8 H 1.6 M 14.4 8 H 16 M 2.3 2.3 L 3.4 3.4 M 12.6 12.6 L 13.7 13.7 M 2.3 13.7 L 3.4 12.6 M 12.6 3.4 L 13.7 2.3"
+                    : "M 10.5 1.5 A 6.5 6.5 0 1 0 14.5 12 A 5.2 5.2 0 1 1 10.5 1.5 Z");
+            }
+            Btn("ThemeToggle").ToolTip = dark ? "切换到浅色主题" : "切换到深色主题";
+        }
+
         internal MainWindow()
         {
+            Theme.EnsureInitialized();
             var assembly = Assembly.GetExecutingAssembly();
             Window = LoadWindow("Main.xaml");
+            ApplyTheme(Theme.IsDark, false);
             using (var stream = assembly.GetManifestResourceStream("app.ico"))
             {
                 var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -162,6 +187,7 @@ namespace LightPress
             Window.Closed += (s, e) => {
                 CancelProjection();
                 searchTimer.Stop();
+                dropWatchdog.Stop();
                 CancelReads();
                 trialCache.Clear();
                 resultCache.Save();
@@ -183,6 +209,36 @@ namespace LightPress
                 "保存\nJPG 质量越高，文件通常越大。透明区域转为白底，覆盖模式会跳过透明图片。图片元数据可能丢失。视频保持分辨率，音频直接复制。\n\n" +
                 "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
                 "本机编码环境\n" + (encoder.Diagnosis ?? "正在检测编码器") + "\n\n" + LicenseText());
+            Btn("ThemeToggle").Click += (s, e) => ApplyTheme(!Theme.IsDark, true);
+            Btn("GpuBadgeButton").Click += (s, e) => ShowText("本机编码环境", encoder.Diagnosis ?? "正在检测编码器，请稍候。");
+            Btn("NoMatchesReset").Click += (s, e) => ResetFilters();
+            Btn("EmptyAddFolder").Click += async (s, e) => {
+                try
+                {
+                    string path = FolderPicker.Pick(new WindowInteropHelper(Window).Handle);
+                    if (path != null) await AddExistingFolders(new[] { path });
+                }
+                catch (Exception ex) { Notice(ex.Message); }
+            };
+            Window.PreviewKeyDown += async (s, e) => {
+                if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && search.IsVisible && search.IsEnabled)
+                {
+                    search.Focus();
+                    search.SelectAll();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.D && Keyboard.Modifiers == ModifierKeys.Control && !saving && !scanning && view != null)
+                {
+                    if (!(e.OriginalSource is TextBox)) { ClearSelection(); e.Handled = true; }
+                }
+                else if (e.Key == Key.F5 && !Busy && !scanning && !saving)
+                {
+                    e.Handled = true;
+                    await Scan();
+                }
+            };
+            dropWatchdog.Tick += (s, e) => { dropWatchdog.Stop(); Show("DropOverlay", false); };
+            Window.Deactivated += (s, e) => { dropWatchdog.Stop(); Show("DropOverlay", false); };
             Btn("AddFolder").Click += async (s, e) => {
                 try
                 {
@@ -192,10 +248,33 @@ namespace LightPress
                 catch (Exception ex) { Notice(ex.Message); }
             };
             Window.PreviewDragOver += (s, e) => {
-                e.Effects = !scanning && !saving && e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
+                bool ok = !scanning && !saving && e.Data.GetDataPresent(DataFormats.FileDrop);
+                e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
+                if (ok)
+                {
+                    Show("DropOverlay", true);
+                    dropWatchdog.Stop();
+                    dropWatchdog.Start();
+                }
+                else
+                {
+                    dropWatchdog.Stop();
+                    Show("DropOverlay", false);
+                }
                 e.Handled = true;
             };
+            Window.PreviewDragLeave += (s, e) => {
+                var rootEl = Find<Border>("Root");
+                var pos = e.GetPosition(rootEl);
+                if (pos.X < 2 || pos.Y < 2 || pos.X > rootEl.ActualWidth - 2 || pos.Y > rootEl.ActualHeight - 2)
+                {
+                    dropWatchdog.Stop();
+                    Show("DropOverlay", false);
+                }
+            };
             Window.PreviewDrop += async (s, e) => {
+                dropWatchdog.Stop();
+                Show("DropOverlay", false);
                 if (scanning || saving || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
                 e.Handled = true;
                 await AddExistingFolders((string[])e.Data.GetData(DataFormats.FileDrop));
@@ -234,7 +313,12 @@ namespace LightPress
             Find<CheckBox>("Overwrite").Click += (s, e) => {
                 bool replace = On("Overwrite");
                 Text("SaveHint").Text = replace ? "原件移至「压缩前备份」，仍占用空间" : "副本保存在原目录下的「轻压输出」";
-                Text("SaveHint").Foreground = replace ? Color("#AB5B09") : Color("#656779");
+                Text("SaveHint").SetResourceReference(TextBlock.ForegroundProperty, replace ? "WarnStrongText" : "Sub");
+                Text("OverwriteTitle").SetResourceReference(TextBlock.ForegroundProperty, replace ? "WarnStrongText" : "Ink");
+                Find<Border>("OverwriteBox").SetResourceReference(Border.BackgroundProperty, replace ? "WarnBg" : "ElevatedBg");
+                Find<Border>("OverwriteBox").SetResourceReference(Border.BorderBrushProperty, replace ? "WarnBorder" : "Line");
+                Text("CompressLabel").Text = replace ? "覆盖压缩" : "开始压缩";
+                Btn("Compress").Style = (Style)Application.Current.FindResource(replace ? "WarnCta" : "BrandCta");
                 trialCache.Clear();
                 InvalidateTrials(true);
             };
@@ -360,42 +444,50 @@ namespace LightPress
         internal void SetGpu(bool available)
         {
             Text("GpuText").Text = available ? "NVENC 已就绪" : "仅图片可压缩";
-            Find<System.Windows.Shapes.Ellipse>("GpuDot").Fill = Color(available ? "#18A47F" : "#D99235");
-            Find<StackPanel>("GpuBadge").ToolTip = encoder.Diagnosis;
+            Find<System.Windows.Shapes.Ellipse>("GpuDot").SetResourceReference(
+                System.Windows.Shapes.Shape.FillProperty, available ? "SaveDot" : "WarnDot");
+            Btn("GpuBadgeButton").ToolTip = (encoder.Diagnosis ?? "正在检测编码器") + "\n\n点击查看详情";
         }
 
         internal void AddRoot(string path, bool selected, string free = null, bool removable = false)
         {
             var host = Find<StackPanel>("Roots");
-            var dock = new DockPanel { Height = 38 };
+            var dock = new DockPanel { Height = 34 };
             var line = new DockPanel { LastChildFill = true };
-            var toggle = new CheckBox { Content = line, IsChecked = selected, Padding = new Thickness(10,0,0,0),
+            var toggle = new CheckBox { Content = line, IsChecked = selected, Padding = new Thickness(8,0,0,0),
                 ToolTip = path, VerticalAlignment = VerticalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch };
             roots.Add(path, toggle);
             if (free == null)
             {
-                var remove = new Button { Style = (Style)Window.FindResource("Flat"), Content = "×", Width = 26,
-                    Padding = new Thickness(0), FontSize = 17, Foreground = Color("#656779"), ToolTip = "移除文件夹" };
+                var remove = new Button { Style = (Style)Application.Current.FindResource("Flat"), Content = "×", Width = 24, Height = 24,
+                    Padding = new Thickness(0), FontSize = 15, ToolTip = "移除文件夹" };
+                remove.SetResourceReference(Control.ForegroundProperty, "Muted");
                 remove.Click += (s, e) => { roots.Remove(path); host.Children.Remove(dock); };
                 DockPanel.SetDock(remove, Dock.Right);
                 dock.Children.Add(remove);
             }
             else
             {
-                var space = new TextBlock { Text = free + " 可用", FontSize = 11.5, Foreground = Color("#718298"),
+                var space = new TextBlock { Text = free + " 可用", FontSize = 11,
                     VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4,0,0,0) };
+                space.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                System.Windows.Documents.Typography.SetNumeralAlignment(space, FontNumeralAlignment.Tabular);
                 DockPanel.SetDock(space, Dock.Right);
                 line.Children.Add(space);
             }
-            line.Children.Add(new System.Windows.Shapes.Path {
-                Data = Geometry.Parse(free == null ? "M0 2 H6 L8 4 H16 V15 H0 Z" :
-                  "M0 9 L3 2 H15 L18 9 V15 H0 Z M0 9 H18 M13 12 H15"),
-                Stroke = Color("#61748A"), StrokeThickness = 1.4, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0,0,8,0)
-            });
-            line.Children.Add(new TextBlock { Text = free != null ?
+            var glyph = new System.Windows.Shapes.Path {
+                Data = Geometry.Parse(free == null ? "M0 2 H5.5 L7.5 4 H14.5 V13.5 H0 Z" :
+                  "M0 8 L2.6 2 H13.4 L16 8 V13.5 H0 Z M0 8 H16 M11.5 10.8 H13.5"),
+                StrokeThickness = 1.35, VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0,0,7,0)
+            };
+            glyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Sub");
+            line.Children.Add(glyph);
+            var label = new TextBlock { Text = free != null ?
                 (removable ? "移动磁盘 (" : "本地磁盘 (") + path.TrimEnd('\\') + ")" : path,
-                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
+                FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            label.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
+            line.Children.Add(label);
             dock.Children.Add(toggle);
             host.Children.Add(dock);
         }
@@ -427,9 +519,9 @@ namespace LightPress
             Interacted();
             var menu = new ContextMenu { PlacementTarget = anchor,
                 Placement = pointer ? PlacementMode.MousePoint : PlacementMode.Bottom,
-                FontFamily = Window.FontFamily, FontSize = 13, Padding = new Thickness(4) };
+                FontFamily = Window.FontFamily, FontSize = 12.5 };
             Action<string,Action> add = (name, action) => {
-                var entry = new MenuItem { Header = name, Padding = new Thickness(8,6,14,6) };
+                var entry = new MenuItem { Header = name };
                 entry.Click += (s,e) => action();
                 menu.Items.Add(entry);
             };
@@ -442,7 +534,7 @@ namespace LightPress
             add(row.Backup == null ? "定位原文件" : "定位原件备份", () => Locate(row.OriginalPath));
             if (row.Output != null) add("定位压缩文件", () => Locate(row.Output));
             menu.Items.Add(new Separator());
-            var exclude = new MenuItem { Header = "排除所在目录", Padding = new Thickness(8,6,14,6),
+            var exclude = new MenuItem { Header = "排除所在目录",
                 ToolTip = row.Folder + "\n包括子目录，可撤销。", IsEnabled = !saving && !scanning };
             exclude.Click += (s,e) => ChangeRule(row.Folder, true, true);
             menu.Items.Add(exclude);

@@ -1,59 +1,75 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:lp="clr-namespace:LightPress;assembly=LightPress"
-        Title="轻压  ·  文件预览" Width="900" Height="680" MinWidth="620" MinHeight="445"
-        FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="#242433" Background="White"
+        Title="轻压  ·  文件预览" Width="920" Height="690" MinWidth="640" MinHeight="460"
+        FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}" Background="{DynamicResource CardBg}"
         ShowInTaskbar="False" WindowStartupLocation="CenterOwner" TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
-  <Grid x:Name="ViewerPage" Background="White">
+  <Grid x:Name="ViewerPage" Background="{DynamicResource CardBg}">
     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-    <DockPanel Margin="19,13,18,12">
-      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="14,0,0,0">
-        <Button x:Name="Previous" Content="‹" ToolTip="上一项  ←" AutomationProperties.Name="上一项" FontSize="22" Width="36" Height="32" Padding="0"/>
-        <TextBlock x:Name="PositionText" Margin="13,0" VerticalAlignment="Center" Foreground="#656779"/>
-        <Button x:Name="Next" Content="›" ToolTip="下一项  →" AutomationProperties.Name="下一项" FontSize="22" Width="36" Height="32" Padding="0"/>
+    <DockPanel Margin="18,12,16,11" Background="{DynamicResource CardBg}">
+      <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="14,0,0,0" VerticalAlignment="Center">
+        <Border x:Name="SavingsBadge" Background="{DynamicResource SaveBg}" BorderBrush="{DynamicResource SaveBorder}" BorderThickness="1"
+                CornerRadius="6" Padding="8,3" Margin="0,0,12,0" Visibility="Collapsed">
+          <TextBlock x:Name="SavingsText" Foreground="{DynamicResource SaveText}" FontWeight="Bold" FontSize="12" Typography.NumeralAlignment="Tabular"/>
+        </Border>
+        <Button x:Name="Previous" Content="‹" ToolTip="上一项  ←" AutomationProperties.Name="上一项" FontSize="20" Width="32" Height="30" Padding="0"/>
+        <TextBlock x:Name="PositionText" Margin="11,0" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Sub}" Typography.NumeralAlignment="Tabular"/>
+        <Button x:Name="Next" Content="›" ToolTip="下一项  →" AutomationProperties.Name="下一项" FontSize="20" Width="32" Height="30" Padding="0"/>
       </StackPanel>
       <StackPanel>
-        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="16" TextTrimming="CharacterEllipsis"/>
-        <TextBlock x:Name="PreviewFacts" Foreground="#656779" Margin="0,4,0,0" FontSize="12" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="{Binding Name}" FontWeight="Bold" FontSize="15.5" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
+        <TextBlock x:Name="PreviewFacts" Foreground="{DynamicResource Sub}" Margin="0,3,0,0" FontSize="12" TextTrimming="CharacterEllipsis" Typography.NumeralAlignment="Tabular"/>
       </StackPanel>
     </DockPanel>
-    <Grid Grid.Row="1" Background="#202128" x:Name="CanvasArea">
+    <Grid Grid.Row="1" Background="#13161D" x:Name="CanvasArea">
       <ScrollViewer x:Name="Viewport" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" Focusable="False">
         <Grid>
           <lp:PreviewImage x:Name="FullImage" Stretch="Uniform" DecodeSize="2048" HorizontalAlignment="Center"
                            VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
         </Grid>
       </ScrollViewer>
+      <!-- Floating Compare HUD -->
+      <Border x:Name="CompareHud" VerticalAlignment="Top" HorizontalAlignment="Left" Margin="14,12,0,0"
+              Background="#CC0F172A" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="7" Padding="10,5"
+              Visibility="Collapsed" IsHitTestVisible="False">
+        <TextBlock x:Name="CompareHudText" Foreground="#F8FAFC" FontSize="12" FontWeight="SemiBold"/>
+      </Border>
       <StackPanel x:Name="LoadState" VerticalAlignment="Center" HorizontalAlignment="Center" Margin="18">
-        <TextBlock x:Name="LoadText" Foreground="#E7E7EF" TextWrapping="Wrap" TextAlignment="Center" LineHeight="25" FontSize="14"/>
+        <TextBlock x:Name="LoadText" Foreground="#E2E8F0" TextWrapping="Wrap" TextAlignment="Center" LineHeight="24" FontSize="14"/>
         <Button x:Name="Retry" Content="重试" Width="80" Height="32" Margin="0,14,0,0" Visibility="Collapsed"/>
       </StackPanel>
     </Grid>
     <StackPanel Grid.Row="2">
-      <DockPanel Margin="19,13,18,12">
+      <DockPanel Margin="18,10,16,10" Background="{DynamicResource CardBg}">
         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" x:Name="ZoomTools">
-          <Button x:Name="Smaller" Content="−" Height="31" Width="36" Padding="0" FontSize="16" ToolTip="缩小"/>
-          <Button x:Name="Fit" Content="适应窗口" Margin="6,0" Padding="9,0" MinWidth="76" Height="31" ToolTip="适应窗口 · 双击画面切换放大"/>
-          <Button x:Name="Bigger" Content="＋" Height="31" Width="36" Padding="0" FontSize="15" ToolTip="放大"/>
+          <Button x:Name="Smaller" Content="−" Height="30" Width="32" Padding="0" FontSize="15" ToolTip="缩小  −"/>
+          <Button x:Name="Fit" Content="适应窗口" Margin="5,0" Padding="9,0" MinWidth="72" Height="30" ToolTip="适应窗口 (0) · 放大 (1) · 双击切换"/>
+          <Button x:Name="Bigger" Content="＋" Height="30" Width="32" Padding="0" FontSize="14" ToolTip="放大  +"/>
         </StackPanel>
-        <CheckBox x:Name="Mark" Padding="9,0,18,0" VerticalAlignment="Center" Content="勾选此项" IsChecked="{Binding Chosen,Mode=TwoWay}"/>
+        <CheckBox x:Name="Mark" Padding="8,0,16,0" VerticalAlignment="Center" Content="勾选此项" IsChecked="{Binding Chosen,Mode=TwoWay}"/>
         <StackPanel Orientation="Horizontal">
-          <Button x:Name="ShowOriginal" Content="原图" Height="31" Padding="11,0" Margin="0,0,6,0"/>
-          <Button x:Name="ShowOutput" Content="压缩后" Height="31" Padding="11,0"/>
-          <TextBlock x:Name="Dimensions" Foreground="#656779" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center"/>
+          <Button x:Name="ShowOriginal" Content="原图" Height="30" Padding="12,0" Margin="0,0,5,0" ToolTip="查看原图 · 对比时可按住 C 键"/>
+          <Button x:Name="ShowOutput" Content="压缩后" Height="30" Padding="12,0" ToolTip="查看压缩结果"/>
+          <TextBlock x:Name="Dimensions" Foreground="{DynamicResource Sub}" FontSize="12" Margin="12,0,0,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
         </StackPanel>
       </DockPanel>
-      <Border Background="#F8F8FA" Padding="19,12" BorderBrush="#E6E5EB" BorderThickness="0,1,0,0">
+      <Border Background="{DynamicResource ElevatedBg}" Padding="18,10" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
         <DockPanel>
           <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" Margin="12,0,0,0">
-            <Button x:Name="ExcludePreview" Content="排除所在目录" Padding="8,0" Height="32" Margin="0,0,8,0" ToolTip="临时排除并关闭预览，可在列表中撤销"/>
-            <Button x:Name="CopyPath" Content="复制路径" Padding="10,0" Height="32"/>
-            <Button x:Name="Locate" Content="定位文件" Padding="10,0" Margin="7,0,0,0" Height="32"/>
+            <Button x:Name="ExcludePreview" Content="排除所在目录" Padding="8,0" Height="30" Margin="0,0,6,0" ToolTip="临时排除并关闭预览，可在列表中撤销"/>
+            <Button x:Name="CopyPath" Content="复制路径" Padding="10,0" Height="30"/>
+            <Button x:Name="Locate" Content="定位文件" Padding="10,0" Margin="6,0,0,0" Height="30"/>
           </StackPanel>
           <StackPanel>
-            <TextBlock x:Name="PathLabel" Text="原路径" FontSize="12" Foreground="#656779"/>
-            <TextBox x:Name="FullPath" IsReadOnly="True" BorderThickness="0" Background="Transparent" FontSize="12"
-                     TextWrapping="Wrap" MaxHeight="58" VerticalScrollBarVisibility="Auto" Margin="-2,3,0,0"/>
+            <TextBlock x:Name="PathLabel" Text="原路径" FontSize="11.5" Foreground="{DynamicResource Sub}"/>
+            <TextBox x:Name="FullPath" IsReadOnly="True" BorderThickness="0" Background="Transparent" Foreground="{DynamicResource Ink}" FontSize="12"
+                     TextWrapping="Wrap" MaxHeight="52" Height="Auto" Padding="0" VerticalScrollBarVisibility="Auto" Margin="0,2,0,0">
+              <TextBox.Template>
+                <ControlTemplate TargetType="TextBox">
+                  <ScrollViewer x:Name="PART_ContentHost" Background="Transparent"/>
+                </ControlTemplate>
+              </TextBox.Template>
+            </TextBox>
           </StackPanel>
         </DockPanel>
       </Border>

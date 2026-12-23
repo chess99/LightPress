@@ -95,7 +95,10 @@ namespace LightPress
             Show("FilterBar", any);
             Show("Table", any);
             Show("Empty", !any);
+            Show("EmptyOnboarding", false);
+            Show("NoMatchesBox", false);
             Show("Report", stats != null);
+            Btn("Scan").Style = (Style)Application.Current.FindResource(any ? typeof(Button) : (object)"BrandCta");
             if (!Busy)
             {
                 Show("Activity", stats != null);
@@ -251,7 +254,8 @@ namespace LightPress
             var rules = exclusions;
             scannedWith = rules;
             Show("Table", false);
-            Show("NoMatches", false);
+            Show("NoMatchesBox", false);
+            Show("EmptyOnboarding", false);
             Show("FilterBar", false);
             Show("SearchPanel", false);
             Show("ThumbMode", false);

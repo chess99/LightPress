@@ -36,7 +36,7 @@ namespace LightPress
         void UpdateRulesLabel()
         {
             Text("ExcludeLabel").Text = exclusions.Count == 0 ? "排除目录" : "排除目录  ·  " + exclusions.Count;
-            Text("ExcludeLabel").Foreground = (System.Windows.Media.Brush)Window.FindResource(exclusions.Count > 0 ? "Accent" : "Sub");
+            Text("ExcludeLabel").SetResourceReference(TextBlock.ForegroundProperty, exclusions.Count > 0 ? "Accent" : "Sub");
         }
 
         void SetupRules()
@@ -147,11 +147,11 @@ namespace LightPress
                 foreach (var path in exclusions.Paths)
                 {
                     var line = new DockPanel { Margin = new Thickness(0,6,0,6) };
-                    var remove = new Button { Content = "移除", Style = (Style)Window.FindResource("Flat"),
+                    var remove = new Button { Content = "移除", Style = (Style)Application.Current.FindResource("Flat"),
                         Margin = new Thickness(12,0,0,0), ToolTip = "恢复显示并取消此规则" };
                     DockPanel.SetDock(remove, Dock.Right);
                     line.Children.Add(remove);
-                    var keep = new CheckBox { Style = (Style)Window.FindResource(typeof(CheckBox)), Content = "始终排除",
+                    var keep = new CheckBox { Style = (Style)Application.Current.FindResource(typeof(CheckBox)), Content = "始终排除",
                         Padding = new Thickness(7,0,0,0), Margin = new Thickness(16,0,0,0), IsChecked = saved.Contains(path) };
                     DockPanel.SetDock(keep, Dock.Right);
                     line.Children.Add(keep);
@@ -185,8 +185,8 @@ namespace LightPress
                 }
                 catch (Exception ex) { Notice(ex.Message); }
             };
-            ((Button)dialog.FindName("Add")).Style = (Style)Window.FindResource(typeof(Button));
-            ((Button)dialog.FindName("Done")).Style = (Style)Window.FindResource("Primary");
+            ((Button)dialog.FindName("Add")).Style = (Style)Application.Current.FindResource(typeof(Button));
+            ((Button)dialog.FindName("Done")).Style = (Style)Application.Current.FindResource("Primary");
             return dialog;
         }
 
