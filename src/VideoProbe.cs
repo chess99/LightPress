@@ -180,25 +180,32 @@ namespace LightPress
             }
         }
 
-        Info Probe(string path, CancellationToken token, bool encoding = false)
+        enum ProbeMode { Metadata, Preview, Encoding }
+
+        Info Probe(string path, CancellationToken token, ProbeMode mode = ProbeMode.Metadata)
         {
             if (ffprobe == null) throw new Skip("未找到 ffprobe.exe，无法读取视频信息。");
+            bool preview = mode == ProbeMode.Preview;
+            bool encoding = mode == ProbeMode.Encoding;
             probeLimit.Wait(token);
             try
             {
                 using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
                 {
-                    timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    timeout.CancelAfter(TimeSpan.FromSeconds(preview ? 5 : 30));
                     bool timestamps = false;
                     try
                     {
                         string entries = "format=duration:stream=index,codec_type,codec_name,pix_fmt,width,height,nb_frames,color_transfer,bit_rate,avg_frame_rate,duration" +
                             ":stream_side_data=rotation:stream_disposition=attached_pic,timed_thumbnails,still_image:stream_tags=duration";
                         if (encoding) entries += ",filename,mimetype,title:chapter=start_time,end_time:chapter_tags=title:stream=codec_tag_string,extradata_size,extradata_hash";
-                        string json = Execute(ffprobe, "-v error" + Input + " -of json -show_entries " + entries +
+                        // Match the single V:0 stream used by Poster. Full metadata
+                        // and encoding still inspect every stream and attachment.
+                        string json = Execute(ffprobe, "-v error" + Input + (preview ? " -select_streams V:0" : "") +
+                            " -of json -show_entries " + entries +
                             (encoding ? " -show_data_hash sha256" : "") + " -i " + Quote(path), timeout.Token);
                         var info = ParseProbe(json);
-                        if (info.Duration == 0)
+                        if (!preview && info.Duration == 0)
                         {
                             timestamps = true;
                             info.Duration = PacketDuration(path, info.Video.index, timeout.Token);

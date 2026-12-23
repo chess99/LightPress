@@ -141,7 +141,7 @@
       <HeaderedContentControl Header="快速查看"
           Content="单击文件行预览图片或视频帧，双击用默认应用打开。右键菜单可复制路径、查看详情或定位文件。视频抽帧需要 FFmpeg。"/>
       <HeaderedContentControl Header="缩略图与分辨率"
-          Content="点搜索框旁的眼睛可关闭自动缩略图，减少网络盘读取。&#10;点击「分辨率」表头可按像素数排序。"/>
+          Content="可见行会自动显示原件尺寸。视频缩略图取自正片，右下角有三角标记。点眼睛可关闭自动抽帧。&#10;点击「分辨率」表头可补读尺寸，按像素数排序。"/>
       <HeaderedContentControl Header="放大与对照"
           Content="点击缩略图或按 Enter 打开独立预览。滚轮缩放，拖动平移，左右方向键切换文件，空格切换勾选。查看压缩图时按住 C 可临时对照原图。"/>
       <HeaderedContentControl Header="批量勾选"

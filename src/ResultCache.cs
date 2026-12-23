@@ -295,6 +295,18 @@ namespace LightPress
             a.Period = r.ReadInt32();
             string photoInfo = r.ReadString();
             a.PhotoInfo = photoInfo.Length == 0 ? null : photoInfo;
+            // v1 already stores display dimensions as the first field. Read
+            // them here so existing inspection caches remain usable.
+            int split = photoInfo.IndexOf('×'), end = photoInfo.IndexOf(' ');
+            int width, height;
+            if (split > 0 && end > split + 1 &&
+                int.TryParse(photoInfo.Substring(0, split), out width) &&
+                int.TryParse(photoInfo.Substring(split + 1, end - split - 1), out height) &&
+                width > 0 && height > 0 && width <= 65535 && height <= 65535)
+            {
+                a.PhotoWidth = width;
+                a.PhotoHeight = height;
+            }
             a.Report = r.ReadString();
             a.Detail = r.ReadString();
             if (r.ReadBoolean()) a.Video = ReadVideoFacts(r);

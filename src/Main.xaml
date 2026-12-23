@@ -262,7 +262,7 @@
               </StackPanel>
               <Button x:Name="ThumbMode" DockPanel.Dock="Right" Height="30" Width="32" Padding="0"
                       Margin="6,0,0,0" Visibility="Collapsed" Foreground="{DynamicResource Sub}"
-                      ToolTip="隐藏缩略图，减少网络盘读取" AutomationProperties.Name="显示或隐藏图片缩略图">
+                      ToolTip="隐藏缩略图，减少网络盘读取" AutomationProperties.Name="显示或隐藏图片和视频缩略图">
                 <Grid>
                   <Path Data="M1 7.5 Q9.5 -3.5 18 7.5 Q9.5 18.5 1 7.5 Z M9.5 4.8 A2.7 2.7 0 1 0 9.51 4.8" StrokeThickness="1.35"/>
                   <Path x:Name="ThumbOff" Data="M2 1 L17 14" StrokeThickness="1.7" Visibility="Collapsed"/>
@@ -341,8 +341,8 @@
                     <DataTemplate>
                       <Grid Margin="0,0,12,0">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="46"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                        <Button Tag="Preview" Height="46" Width="46" Padding="0" BorderThickness="0" Background="Transparent"
-                                AutomationProperties.Name="预览文件" ToolTip="点击预览 · Enter">
+                        <Button x:Name="PreviewButton" Tag="Preview" Height="46" Width="46" Padding="0" BorderThickness="0" Background="Transparent"
+                                AutomationProperties.Name="预览文件" ToolTip="{Binding ErrorText,ElementName=Thumb}">
                           <Grid Width="46" Height="46">
                             <Border x:Name="Tile" CornerRadius="7" Background="{DynamicResource PhotoTileBg}" Height="46" Width="46" BorderThickness="1" BorderBrush="Transparent">
                               <Path x:Name="Glyph" Stroke="{DynamicResource PhotoGlyph}" StrokeThickness="1.5"
@@ -357,36 +357,19 @@
                               <lp:PreviewImage x:Name="Thumb" SourcePath="{Binding ThumbnailPath}" Stamp="{Binding ModifiedUtc}" Visibility="{DynamicResource ThumbVisibility}"
                                                Stretch="UniformToFill" Width="46" Height="46" RenderOptions.BitmapScalingMode="HighQuality"/>
                             </Border>
+                            <Border x:Name="VideoMark" Visibility="Collapsed" Width="16" Height="14" CornerRadius="4"
+                                    Background="#C0101520" VerticalAlignment="Bottom" HorizontalAlignment="Right"
+                                    Margin="0,0,3,3" IsHitTestVisible="False">
+                              <Path Data="M0 0 L6 3.5 L0 7 Z" Fill="White" Stroke="{x:Null}" Margin="1,0,0,0"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
                             <Border x:Name="PreviewRing" CornerRadius="7" BorderThickness="1.5" BorderBrush="Transparent" IsHitTestVisible="False"/>
                           </Grid>
                         </Button>
                         <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource Ink}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock FontSize="11.5" Foreground="{DynamicResource Sub}" TextTrimming="CharacterEllipsis" Margin="0,1.5,0,0" Typography.NumeralAlignment="Tabular">
-                            <TextBlock.Style>
-                              <Style TargetType="TextBlock">
-                                <Setter Property="Text" Value="{Binding AttributesLine}"/>
-                                <Style.Triggers>
-                                  <MultiDataTrigger>
-                                    <MultiDataTrigger.Conditions>
-                                      <Condition Binding="{Binding HasPreview,ElementName=Thumb}" Value="True"/>
-                                      <Condition Binding="{Binding Picture}" Value="{x:Null}"/>
-                                      <Condition Binding="{Binding Analysis}" Value="{x:Null}"/>
-                                    </MultiDataTrigger.Conditions>
-                                    <Setter Property="Text">
-                                      <Setter.Value>
-                                        <MultiBinding StringFormat="{}{0}×{1}  ·  {2}">
-                                          <Binding Path="PixelWidth" ElementName="Thumb"/>
-                                          <Binding Path="PixelHeight" ElementName="Thumb"/>
-                                          <Binding Path="AttributesLine"/>
-                                        </MultiBinding>
-                                      </Setter.Value>
-                                    </Setter>
-                                  </MultiDataTrigger>
-                                </Style.Triggers>
-                              </Style>
-                            </TextBlock.Style>
-                          </TextBlock>
+                          <TextBlock Text="{Binding AttributesLine}" FontSize="11.5" Foreground="{DynamicResource Sub}"
+                                     TextTrimming="CharacterEllipsis" Margin="0,1.5,0,0" Typography.NumeralAlignment="Tabular"/>
                           <DockPanel Margin="0,1,0,0">
                             <Button x:Name="RowExclude" Tag="ExcludeRow" DockPanel.Dock="Right" Style="{StaticResource Flat}" Visibility="Hidden"
                                     Width="20" Height="16" Padding="0" Foreground="{DynamicResource Muted}" ToolTip="排除所在目录及子目录，可撤销" AutomationProperties.Name="排除所在目录">
@@ -408,6 +391,16 @@
                         <DataTrigger Binding="{Binding HasPreview, ElementName=Thumb}" Value="True">
                           <Setter TargetName="ThumbMat" Property="Background" Value="{DynamicResource SubtleBg}"/>
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding ErrorText,ElementName=Thumb}" Value="">
+                          <Setter TargetName="PreviewButton" Property="ToolTip" Value="点击预览 · Enter"/>
+                        </DataTrigger>
+                        <MultiDataTrigger>
+                          <MultiDataTrigger.Conditions>
+                            <Condition Binding="{Binding Video}" Value="True"/>
+                            <Condition Binding="{Binding HasPreview,ElementName=Thumb}" Value="True"/>
+                          </MultiDataTrigger.Conditions>
+                          <Setter TargetName="VideoMark" Property="Visibility" Value="Visible"/>
+                        </MultiDataTrigger>
                         <DataTrigger Binding="{Binding Video}" Value="True">
                           <Setter TargetName="Tile" Property="Background" Value="{DynamicResource VideoTileBg}"/>
                           <Setter TargetName="Glyph" Property="Stroke" Value="{DynamicResource VideoGlyph}"/>
@@ -440,7 +433,7 @@
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="格式" Binding="{Binding FileFormat}" SortMemberPath="FileFormat" Width="54" MinWidth="45" ElementStyle="{StaticResource CellText}"/>
                 <DataGridTextColumn Binding="{Binding Resolution}" SortMemberPath="PixelCount" Width="95" MinWidth="83" ElementStyle="{StaticResource CellText}">
-                  <DataGridTextColumn.Header><TextBlock Text="分辨率" ToolTip="点击读取当前列表缺失的尺寸，按总像素排序"/></DataGridTextColumn.Header>
+                  <DataGridTextColumn.Header><TextBlock Text="分辨率" ToolTip="原件显示尺寸。点击补齐当前列表的尺寸，按总像素排序。"/></DataGridTextColumn.Header>
                 </DataGridTextColumn>
                 <DataGridTextColumn Header="码率 Mb/s" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding Rate}" SortMemberPath="BitsPerSecond" Width="80" MinWidth="70" ElementStyle="{StaticResource CellNum}" Visibility="Collapsed"/>
                 <DataGridTextColumn HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding PixelUse}" SortMemberPath="PixelBits" Width="70" MinWidth="58"

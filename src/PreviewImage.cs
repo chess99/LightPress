@@ -53,8 +53,9 @@ namespace LightPress
             delay = new DispatcherTimer(DispatcherPriority.Background, Dispatcher);
             delay.Tick += (sender, args) => {
                 delay.Stop();
-                if (IsLoaded && IsVisible) Request(false);
+                if (IsLoaded && (IsVisible || NeedsSize())) Request(false, !IsVisible);
             };
+            DataContextChanged += (sender, args) => Schedule();
             Loaded += (sender, args) => Schedule();
             Unloaded += (sender, args) => Clear();
             IsVisibleChanged += (sender, args) => Schedule();
@@ -65,12 +66,24 @@ namespace LightPress
             ((PreviewImage)owner).Schedule();
         }
 
+        // When the eye toggle hides this image, a realized row can still read
+        // its header. Never run a video decoder for a hidden thumbnail.
+        bool NeedsSize()
+        {
+            var row = DataContext as Media;
+            var host = VisualTreeHelper.GetParent(this) as FrameworkElement;
+            return Visibility == Visibility.Collapsed && DecodeSize <= PreviewLoader.ThumbLimit &&
+                row != null && !row.Excluded && row.PixelCount == 0 && host != null && host.IsVisible;
+        }
+
         void Schedule()
         {
             Clear();
-            if (!IsLoaded || !IsVisible || string.IsNullOrWhiteSpace(SourcePath)) return;
+            if (!IsLoaded || string.IsNullOrWhiteSpace(SourcePath) || (!IsVisible && !NeedsSize())) return;
             SetValue(LoadingKey, true);
-            delay.Interval = TimeSpan.FromMilliseconds(DecodeSize <= PreviewLoader.ThumbLimit ? 125 : 35);
+            var row = DataContext as Media;
+            int wait = row != null && row.Video ? 210 : 125;
+            delay.Interval = TimeSpan.FromMilliseconds(DecodeSize <= PreviewLoader.ThumbLimit ? wait : 35);
             delay.Start();
         }
 
@@ -97,19 +110,23 @@ namespace LightPress
             if (IsLoaded && IsVisible) Request(true);
         }
 
-        internal void Request(bool refresh)
+        internal void Request(bool refresh, bool dimensionsOnly = false)
         {
             if (pending != null || string.IsNullOrWhiteSpace(SourcePath)) return;
+            var row = DataContext as Media;
+            if (row != null && row.Excluded) { Clear(); return; }
+            string path = SourcePath;
             SetValue(LoadingKey, true);
             var request = pending = new CancellationTokenSource();
             var ui = Dispatcher;
-            PreviewLoader.Enqueue(SourcePath, DecodeSize, Stamp, refresh, request.Token, result => {
+            PreviewLoader.Enqueue(path, DecodeSize, Stamp, refresh, request.Token, result => {
                 if (ui.HasShutdownStarted) return;
                 ui.BeginInvoke(DispatcherPriority.Background, new Action(() => {
                     // Cancellation can race the Dispatcher callback, including A -> B -> A.
                     if (pending != request) return;
                     pending.Dispose();
                     pending = null;
+                    result.PublishSize(row, path);
                     Source = result.Bitmap;
                     SetValue(WidthKey, result.Width);
                     SetValue(HeightKey, result.Height);
@@ -119,7 +136,7 @@ namespace LightPress
                     var changed = PreviewChanged;
                     if (changed != null) changed(this, EventArgs.Empty);
                 }));
-            });
+            }, row != null && row.Video, dimensionsOnly);
         }
     }
 }

@@ -15,6 +15,7 @@ namespace LightPress
     {
         internal bool Similar, Alternating, FineJpeg, Enough;
         internal int Period;
+        internal int PhotoWidth, PhotoHeight;
         internal string PhotoInfo, Report, Failure, Detail;
         internal DetailProbe.Comparison[] Comparisons;
         internal VideoFacts Video;
@@ -88,8 +89,10 @@ namespace LightPress
             long pixels = (long)w * h;
             int orientation = Photo.Orientation(frame.Metadata as BitmapMetadata);
             bool swap = orientation >= 5 && orientation <= 8;
+            PhotoWidth = swap ? h : w;
+            PhotoHeight = swap ? w : h;
             PhotoInfo = string.Format(CultureInfo.InvariantCulture, "{0}×{1} · {2:0.##} MP · {3:0.##} bpp",
-                swap ? h : w, swap ? w : h, pixels / 1e6, stream.Length * 8.0 / pixels);
+                PhotoWidth, PhotoHeight, pixels / 1e6, stream.Length * 8.0 / pixels);
             if (FineJpeg)
                 report.AppendLine("JPEG 首个扫描段之前的量化表步长均为 1，常见于最高质量保存。无法由此反推出历史质量或保存次数。");
             const int side = DetailProbe.Side;

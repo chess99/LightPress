@@ -147,7 +147,7 @@ namespace LightPress
                 bool hide = (Visibility)table.Resources["ThumbVisibility"] == Visibility.Visible;
                 table.Resources["ThumbVisibility"] = hide ? Visibility.Collapsed : Visibility.Visible;
                 Show("ThumbOff", hide);
-                Btn("ThumbMode").ToolTip = hide ? "显示图片缩略图" : "隐藏缩略图，减少网络盘读取";
+                Btn("ThumbMode").ToolTip = hide ? "显示图片和视频缩略图" : "隐藏缩略图，减少网络盘读取";
             };
             table.SizeChanged += (s,e) => {
                 if (!e.WidthChanged || view == null || scanning) return;

@@ -110,6 +110,9 @@ namespace LightPress
 
             string live = Path.Combine(dir, "缺时长.mkv");
             RunFFmpeg(input + "-map 0 -c copy -live 1 \"" + live + "\"");
+            var preview = tools.PreviewFacts(Item(live, true), false, None);
+            Expect(preview.Width == 640 && preview.Height == 360 && preview.Seconds == 0,
+                "thumbnail probe reads dimensions without walking packets for missing duration");
             var recovered = tools.ReadFacts(Item(live, true), None);
             Expect(Math.Abs(recovered.Seconds - 6) < .1 && recovered.Format.Contains("00:06") &&
                 save.Process(Item(live, true), None).Status == State.Saved, "recover from video packet times when container and track omit duration");
@@ -117,6 +120,9 @@ namespace LightPress
             string two = Path.Combine(dir, "two.mkv"), only = Path.Combine(dir, "only.m4v");
             RunFFmpeg(input + "-map 0:v -map 0:v -c copy \"" + two + "\"");
             RunFFmpeg(input + "-i \"" + jpg + "\" -map 0:a -map 1:v -c copy -disposition:v:0 attached_pic -f mp4 \"" + only + "\"");
+            var framePreview = PreviewLoader.LoadVideo(Item(two, true), 112, tools, false, None);
+            Expect(framePreview.Bitmap != null && framePreview.Width == 640 && framePreview.Height == 360,
+                "preview may show the first moving track without weakening multi-track save protection");
             var multi = save.Process(Item(two, true), None);
             var audio = save.Process(Item(only, true), None);
             Expect(multi.Status == State.Skipped && multi.Message.Contains("2 路") &&
