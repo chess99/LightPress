@@ -135,6 +135,7 @@ namespace LightPress
             }
 
             table = Find<DataGrid>("Table");
+            SetupColumnWidths();
             var workspace = Find<Grid>("Workspace");
             workspace.SizeChanged += (s,e) => {
                 if (e.WidthChanged)

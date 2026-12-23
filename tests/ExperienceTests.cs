@@ -6,6 +6,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 
@@ -144,7 +146,69 @@ namespace LightPress
             Expect(next.Find<DataGrid>("Table").Items.Count == 9, "rescan after removing a saved rule");
 
             DemoExperience(samples);
+            TestColumnWidths();
             if (Environment.GetEnvironmentVariable("LIGHTPRESS_TEST_LARGE_UI") == "1") TestLargeView();
+        }
+
+        static void TestColumnWidths()
+        {
+            var ui = new MainWindow();
+            ui.SetResults(new List<Media> {
+                new Media(@"D:\照片\春天的海岸线与落日 · 横幅全景照片 2026.jpg", false, 183 * Display.MB, DateTime.UtcNow)
+            });
+            var table = ui.Find<DataGrid>("Table");
+            Shot(ui, "column-default", 1270, 700);
+            var name = table.Columns.Single(c => c.SortMemberPath == "Name");
+            var priority = table.Columns.Single(c => c.SortMemberPath == "Priority");
+            Func<DataGridColumn, Thumb> grip = col => {
+                var header = Children<DataGridColumnHeader>(table).Single(h => h.Column == col);
+                return (Thumb)header.Template.FindName("PART_RightHeaderGripper", header);
+            };
+            Expect(grip(table.Columns.First()).Visibility == Visibility.Collapsed &&
+                grip(table.Columns.Last()).Visibility == Visibility.Collapsed && grip(priority).Visibility == Visibility.Visible,
+                "only data columns expose resize grips");
+            Action<DataGridColumn, double, bool> drag = (col, dx, cancel) => {
+                var thumb = grip(col);
+                thumb.RaiseEvent(new DragStartedEventArgs(0,0) { RoutedEvent = Thumb.DragStartedEvent });
+                thumb.RaiseEvent(new DragDeltaEventArgs(dx,0) { RoutedEvent = Thumb.DragDeltaEvent });
+                thumb.RaiseEvent(new DragCompletedEventArgs(dx,0,cancel) { RoutedEvent = Thumb.DragCompletedEvent });
+                table.UpdateLayout();
+            };
+            var before = priority.ActualWidth;
+            drag(priority, 60, false);
+            Expect(priority.ActualWidth == before + 60 && name.Width.IsStar && priority.SortDirection == null,
+                "a drag changes just the requested preference without sorting");
+            drag(priority, -20, true);
+            Expect(priority.ActualWidth == before + 60, "cancelling restores the previous column width");
+            drag(name, 500, false);
+            double wide = name.ActualWidth;
+            Shot(ui, "column-small", 970, 620);
+            Expect(name.ActualWidth < wide && table.Columns.Where(c => c.Visibility == Visibility.Visible)
+                .Sum(c => c.ActualWidth) <= table.ActualWidth + 1, "frozen filename leaves space for pinned columns");
+            Shot(ui, "column-wide", 1270, 700);
+            Expect(Math.Abs(name.ActualWidth - wide) < 1, "a wider window restores the chosen filename width");
+            table.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) {
+                RoutedEvent = Control.MouseDoubleClickEvent, Source = grip(name)
+            });
+            Shot(ui, "column-fit", 1270, 700);
+            Expect(name.ActualWidth > name.MinWidth && name.ActualWidth < wide && name.Width.IsAbsolute,
+                "double-click fits the visible filename");
+            var file = Path.Combine(work, "column-widths.txt");
+            ui.WriteColumnWidths(file);
+            Expect(File.ReadAllLines(file).Length == 2, "only explicit column preferences are saved");
+            File.AppendAllText(file, "Priority=0\nName=NaN\nBytes=999999\nunknown=100\n");
+            var restored = new MainWindow();
+            restored.ReadColumnWidths(file);
+            var columns = restored.Find<DataGrid>("Table").Columns;
+            Expect(columns.Single(c => c.SortMemberPath == "Priority").Width.Value == before + 60 &&
+                columns.Single(c => c.SortMemberPath == "Name").Width.Value == name.Width.Value &&
+                columns.Single(c => c.SortMemberPath == "Bytes").Width.Value < 100,
+                "column settings survive restart and ignore invalid values");
+            ui.ResetColumnWidths();
+            table.UpdateLayout();
+            ui.WriteColumnWidths(file);
+            Expect(name.Width.IsStar && priority.Width.Value == before && File.ReadAllLines(file).Length == 0,
+                "reset restores adaptive sizing and clears saved preferences");
         }
 
         static IEnumerable<T> Children<T>(DependencyObject item) where T : DependencyObject
