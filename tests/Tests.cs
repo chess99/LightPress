@@ -51,7 +51,20 @@ namespace LightPress
                 win.Find<ProgressBar>("Progress").Visibility = Visibility.Collapsed;
                 win.Find<Button>("Stop").Visibility = Visibility.Collapsed;
                 win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  预计可省 ≥5% 的有 3 项，收益低 1 项";
-                Shot(win, "results", 1270, 805);
+                Shot(win, "results");
+                win.ApplyTheme(true, false);
+                Shot(win, "night", 1430, 884);
+                win.ApplyTheme(false, false);
+                Shot(win, "day", 1430, 884);
+                win.Find<Button>("Options").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Shot(win, "advanced", 1270, 805);
+                win.ApplyTheme(true, false);
+                win.Find<Button>("EngineToggle").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Shot(win, "settings", 974, 630);
+                for (int i = 0; i < 10; i++)
+                    win.AddRoot(((char)('E' + i)) + @":\", false, "300 GB");
+                win.Find<Button>("CancelOptions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Shot(win, "scrollbars", 1430, 884);
                 Shot(win, "compact", 974, 630);
                 win.ApplyTheme(true, false);
                 Shot(win, "dark", 1270, 805);

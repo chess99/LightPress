@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using Microsoft.Win32;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Markup;
@@ -28,16 +29,29 @@ namespace LightPress
             return !string.Equals(Environment.GetEnvironmentVariable("LIGHTPRESS_NO_CACHE"), "1", StringComparison.Ordinal);
         }
 
+        internal static bool SystemMode { get; private set; }
+
+        internal static bool SystemDark()
+        {
+            try
+            {
+                return !SystemParameters.HighContrast && Object.Equals(0, Registry.GetValue(
+                    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme", 1));
+            }
+            catch (UnauthorizedAccessException) { return false; }
+            catch (System.Security.SecurityException) { return false; }
+            catch (IOException) { return false; }
+        }
+
         internal static bool LoadPreference()
         {
             if (!CanPersist()) return false;
-            try
-            {
-                string path = ConfigPath();
-                if (!File.Exists(path)) return false;
-                return string.Equals(File.ReadAllText(path).Trim(), "dark", StringComparison.OrdinalIgnoreCase);
-            }
-            catch { return false; }
+            string value = "";
+            try { if (File.Exists(ConfigPath())) value = File.ReadAllText(ConfigPath()).Trim().ToLowerInvariant(); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            SystemMode = value != "dark" && value != "light";
+            return SystemMode ? SystemDark() : value == "dark";
         }
 
         static void SavePreference(bool dark)
@@ -48,7 +62,7 @@ namespace LightPress
                 string path = ConfigPath();
                 string dir = Path.GetDirectoryName(path);
                 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-                File.WriteAllText(path, dark ? "dark" : "light");
+                File.WriteAllText(path, SystemMode ? "system" : dark ? "dark" : "light");
             }
             catch { }
         }
@@ -85,7 +99,13 @@ namespace LightPress
                 else merged.Insert(0, next);
                 paletteDict = next;
             }
-            if (persist) SavePreference(dark);
+            if (persist) { SystemMode = false; SavePreference(dark); }
+        }
+
+        internal static void UseSystem()
+        {
+            SystemMode = true;
+            SavePreference(SystemDark());
         }
 
         static SolidColorBrush Brush(string hex)
@@ -145,7 +165,7 @@ namespace LightPress
                 Set(d, "DangerBg", "#331519");
                 Set(d, "CloseHoverBg", "#E81123");
                 Set(d, "RowHover", "#1B222D");
-                Set(d, "RowSelected", "#202938");
+                Set(d, "RowSelected", "#23344C");
                 Set(d, "RowChosen", "#16253A");
                 Set(d, "RowWorking", "#1B2D47");
                 Set(d, "PhotoTileBg", "#17263D");
@@ -204,7 +224,7 @@ namespace LightPress
                 Set(d, "DangerBg", "#FEF2F2");
                 Set(d, "CloseHoverBg", "#E81123");
                 Set(d, "RowHover", "#F8FAFC");
-                Set(d, "RowSelected", "#F1F5F9");
+                Set(d, "RowSelected", "#E6EEFA");
                 Set(d, "RowChosen", "#EFF6FF");
                 Set(d, "RowWorking", "#E0EDFF");
                 Set(d, "PhotoTileBg", "#EFF6FF");

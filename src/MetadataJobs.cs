@@ -45,12 +45,14 @@ namespace LightPress
                 var group = row.Peers;
                 switch (field)
                 {
+                    case "PixelCount": entry.Key = row.PixelCount; break;
+                    case "Priority": entry.Key = row.Priority; break;
                     case "BitsPerSecond": var vf = row.Facts; entry.Key = vf == null ? 0 : vf.BitsPerSecond; break;
                     case "PixelBits": entry.Key = picture == null ? 0 : picture.BitsPerPixel; break;
                     case "DensityRatio":
                         entry.Secondary = picture == null ? 0 : picture.BitsPerPixel;
                         entry.Key = group == null || group.Median == 0 ? 0 : entry.Secondary / group.Median;
-                        entry.Large = group != null && group.Outlier(entry.Secondary);
+                        entry.Large = row.UnusuallyLarge;
                         break;
                     case "ReviewOrder": entry.Key = row.ReviewOrder; break;
                     case "After": entry.Key = row.After; break;
@@ -62,7 +64,7 @@ namespace LightPress
             }
             Array.Sort(ranked, (a,b) => {
                 int comparison = peers ? a.Large.CompareTo(b.Large) : 0;
-                if (comparison == 0) comparison = field == "Name" ?
+                if (comparison == 0) comparison = field == "FileFormat" ? string.CompareOrdinal(a.Row.FileFormat, b.Row.FileFormat) : field == "Name" ?
                     string.Compare(a.Row.Name, b.Row.Name, StringComparison.OrdinalIgnoreCase) : a.Key.CompareTo(b.Key);
                 if (peers && comparison == 0) comparison = a.Secondary.CompareTo(b.Secondary);
                 if (comparison == 0) return b.Row.Bytes.CompareTo(a.Row.Bytes);
@@ -95,6 +97,9 @@ namespace LightPress
         {
             switch (field)
             {
+                case "FileFormat": return string.CompareOrdinal(a.FileFormat, b.FileFormat);
+                case "Priority": return a.Priority.CompareTo(b.Priority);
+                case "PixelCount": return a.PixelCount.CompareTo(b.PixelCount);
                 case "Name": return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
                 case "Bytes": return a.Bytes.CompareTo(b.Bytes);
                 case "BitsPerSecond": return a.BitsPerSecond.CompareTo(b.BitsPerSecond);
@@ -128,7 +133,7 @@ namespace LightPress
             try
             {
                 foreach (var row in rows)
-                    row.Chosen = row.UnusuallyLarge && row.CanSelect && row.InView && !row.Excluded;
+                    if (!row.Video && row.InView) row.Chosen = row.UnusuallyLarge && row.CanSelect && !row.Excluded;
             }
             finally { updating = false; }
             Totals();
@@ -164,7 +169,7 @@ namespace LightPress
 
         void OnTableSorting(object sender, DataGridSortingEventArgs e)
         {
-            if (view == null || string.IsNullOrEmpty(e.Column.SortMemberPath)) return;
+            if (e.Handled || view == null || string.IsNullOrEmpty(e.Column.SortMemberPath)) return;
             e.Handled = true;
             var col = e.Column;
             var nextDir = col.SortDirection == ListSortDirection.Descending
@@ -371,10 +376,10 @@ namespace LightPress
             }
         }
 
-        async Task ReadMetadata(bool video)
+        async Task ReadMetadata(bool video, List<Media> missing = null)
         {
             if (scanning || saving || projecting || view == null || ReadingJob(video) != null) return;
-            var items = MetadataTargets(video);
+            var items = missing ?? MetadataTargets(video);
             if (items.Count == 0) return;
             var library = rows;
             if (!video) groupEpoch++;
@@ -429,11 +434,11 @@ namespace LightPress
                     {
                         int large = items.Count(x => !x.Excluded && x.UnusuallyLarge);
                         int insufficient = items.Count(x => !x.Excluded && x.Peers != null && x.Peers.Count < PhotoComparison.Minimum);
-                        message += "  ·  同组偏大 " + large.ToString("N0") + " 张";
-                        if (insufficient > 0) message += "  ·  样本不足 " + insufficient.ToString("N0") + " 张";
+                        message += "  ·  偏大 " + large.ToString("N0") + " 张";
+                        if (insufficient > 0) message += "  ·  BPP 辅助 " + insufficient.ToString("N0") + " 张";
                     }
                     if (!Busy) Activity(error == null ? message : "读取中断：" + error);
-                    if (!Busy && !stopped && error == null && interaction == job.Interaction && !projecting)
+                    if (missing == null && !Busy && !stopped && error == null && interaction == job.Interaction && !projecting)
                         SortMetadata(video);
                     else if (video ? order == "BitsPerSecond" : order == "DensityRatio" || order == "PixelBits")
                         Refresh(true);

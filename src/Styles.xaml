@@ -26,6 +26,42 @@
     <Setter Property="HorizontalAlignment" Value="Center"/>
   </Style>
 
+  <Style TargetType="Slider">
+      <Setter Property="Height" Value="20"/>
+      <Setter Property="IsMoveToPointEnabled" Value="True"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Slider">
+            <Grid Background="Transparent">
+              <Border Height="3" Background="{DynamicResource Line}" CornerRadius="2"/>
+              <Track x:Name="PART_Track" Focusable="False">
+                <Track.DecreaseRepeatButton>
+                  <RepeatButton Command="Slider.DecreaseLarge">
+                    <RepeatButton.Template>
+                      <ControlTemplate TargetType="RepeatButton">
+                        <Grid Background="Transparent">
+                          <Border CornerRadius="2" Height="3" Margin="0,0,-6,0" Background="{DynamicResource Accent}"/>
+                        </Grid>
+                      </ControlTemplate>
+                    </RepeatButton.Template>
+                  </RepeatButton>
+                </Track.DecreaseRepeatButton>
+                <Track.Thumb>
+                  <Thumb Width="14" Height="14" Cursor="Hand">
+                    <Thumb.Template>
+                      <ControlTemplate TargetType="Thumb">
+                        <Ellipse Fill="{DynamicResource Accent}" StrokeThickness="1.5" Stroke="{DynamicResource CardBg}"/>
+                      </ControlTemplate>
+                    </Thumb.Template>
+                  </Thumb>
+                </Track.Thumb>
+                <Track.IncreaseRepeatButton><RepeatButton Style="{DynamicResource ScrollPageButton}" Command="Slider.IncreaseLarge"/></Track.IncreaseRepeatButton>
+              </Track>
+            </Grid>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   <!-- Modern 6px rounded ScrollBar (both Vertical and Horizontal) -->
   <Style x:Key="ScrollThumbStyle" TargetType="Thumb">
     <Setter Property="OverridesDefaultStyle" Value="True"/>

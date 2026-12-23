@@ -63,6 +63,16 @@ namespace LightPress
             }
         }
 
+        internal static double Limit(string format)
+        {
+            switch (format.ToUpperInvariant())
+            {
+                case "JPG": case "JPEG": case "WEBP": return 3;
+                case "HEIF": case "HEIC": case "AVIF": return 2;
+                default: return 16;
+            }
+        }
+
         internal bool Outlier(double bits)
         {
             return Count >= Minimum && bits >= Threshold;
@@ -73,7 +83,7 @@ namespace LightPress
             string band = lower < 1000000 ? "像素数相近" :
                 string.Format("{0:N0} 万至不足 {1:N0} 万像素", lower / 10000, lower / 5000);
             string text = string.Format("本次扫描已读取的 {0} 中，{1}的有 {2:N0} 张。", facts.Format, band, Count);
-            if (Count < Minimum) return text + "同组不足 " + Minimum + " 张，暂不判断相对大小。";
+            if (Count < Minimum) return text + "同组不足 " + Minimum + " 张，用绝对值辅助判断，参考线 " + Limit(facts.Format) + " 位/像素。仅供安排试压。";
             text += string.Format(CultureInfo.InvariantCulture,
                 "\n每像素占用为同组中位数的 {0:0.00} 倍。中位数为 {1:0.##} 位/像素，偏大门槛为 {2:0.##} 位/像素。",
                 facts.BitsPerPixel / Median, Median, Threshold);
@@ -89,7 +99,15 @@ namespace LightPress
         public string PictureError { get; private set; }
         internal PhotoComparison Peers { get; private set; }
         public double PixelBits { get { return Picture == null ? 0 : Picture.BitsPerPixel; } }
-        public bool UnusuallyLarge { get { return Peers != null && Peers.Outlier(PixelBits); } }
+        public bool UnusuallyLarge
+        {
+            get
+            {
+                if (Peers == null) return false;
+                return Peers.Count < PhotoComparison.Minimum ?
+                    PixelBits >= PhotoComparison.Limit(Picture.Format) : Peers.Outlier(PixelBits);
+            }
+        }
         public double DensityRatio { get { return Peers == null || Peers.Median == 0 ? 0 : PixelBits / Peers.Median; } }
         public string PixelUse
         {
@@ -104,7 +122,7 @@ namespace LightPress
             get
             {
                 if (Peers == null) return "—";
-                if (Peers.Count < PhotoComparison.Minimum) return "样本不足";
+                if (Peers.Count < PhotoComparison.Minimum) return UnusuallyLarge ? "BPP 偏高" : "BPP 低";
                 return DensityRatio.ToString("0.00", CultureInfo.InvariantCulture) + "×";
             }
         }

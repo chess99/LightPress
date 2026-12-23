@@ -29,9 +29,9 @@ namespace LightPress
             group.Add(differentSize);
             PhotoComparison.Group(group);
             Expect(group[4].UnusuallyLarge && group[5].UnusuallyLarge && group[5].DensityRatio == 3 &&
-                group.Count(x => x.UnusuallyLarge) == 2, "compare each image against the median of its peers");
-            Expect(!png.UnusuallyLarge && png.Peers.Count == 1 && differentSize.Peers.Count == 1,
-                "do not pool formats, pixel bands or flag unsupported small groups");
+                group.Take(6).Count(x => x.UnusuallyLarge) == 2, "compare each image against the median of its peers");
+            Expect(png.UnusuallyLarge && differentSize.UnusuallyLarge && differentSize.RelativeUse == "BPP 偏高" && png.Peers.Count == 1 && differentSize.Peers.Count == 1,
+                "small samples use absolute bits per pixel per format");
             var icon = PictureSample(8, 32, 400000, "JPG");
             var small = PictureSample(9, 960, 400000, "JPG");
             PhotoComparison.Group(new[] { icon, small });
@@ -58,6 +58,13 @@ namespace LightPress
             ui.Find<RadioButton>("PhotoFilter").IsChecked = true;
             Expect(!ui.MetadataTargets(true).Any() && ui.Find<Button>("Rates").Visibility == Visibility.Collapsed,
                 "never read hidden videos");
+            Expect(ui.CheckedVisible().SequenceEqual(new[] { library[120] }), "photo operations ignore hidden checked videos");
+            ui.Find<RadioButton>("VideoFilter").IsChecked = true;
+            Expect(ui.CheckedVisible().SequenceEqual(new[] { library[0] }), "video operations ignore hidden checked pictures");
+            library[0].Update(State.Recommended, "video", 100);
+            library[120].Update(State.Recommended, "photo", 100);
+            ui.Find<RadioButton>("GoodFilter").IsChecked = true;
+            Expect(ui.CheckedVisible().SequenceEqual(new[] { library[0] }), "status filter preserves video scope");
             ui.ResetFilters();
 
             string dir = Path.Combine(work, "初筛");
@@ -102,7 +109,7 @@ namespace LightPress
             Expect(original.Status == State.Recommended && original.Picture != null && original.After > 0 &&
                 original.ForReview && original.UnusuallyLarge && File.Exists(file) &&
                 !Directory.Exists(Path.Combine(dir, Scanner.Copies)),
-                "trial determines actual savings independently of screening");
+                "trial determines actual savings independently of screening: " + original.Detail);
             long trial = original.After;
             Wait(ui.ScreenPictures());
             Expect(original.Analysis.FineJpeg && original.After == trial && original.Status == State.Recommended &&

@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("轻压")]
 [assembly: AssemblyProduct("LightPress")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.0.0")]
 [assembly: AssemblyCopyright("Copyright © 2026 chess99 and LightPress contributors · MIT")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -64,8 +64,9 @@ namespace LightPress
         bool updating, closeAfterStop;
         CancellationTokenSource active;
         string query = "";
-        int filter;
-        int Quality { get { return On("Q80") ? 80 : On("Q90") ? 90 : 95; } }
+        int filter, mediaType;
+        int customQuality = 85;
+        int Quality { get { return On("Q80") ? 80 : On("Q90") ? 90 : On("Custom") ? customQuality : 95; } }
         bool Busy { get { return active != null; } }
 
         internal T Find<T>(string name) where T : class { return (T)Window.FindName(name); }
@@ -132,6 +133,7 @@ namespace LightPress
         internal void ApplyTheme(bool dark, bool persist = true)
         {
             Theme.Apply(dark, persist);
+            NativeCorners.Apply(Window);
             var icon = Find<System.Windows.Shapes.Path>("ThemeIcon");
             if (icon != null)
             {
@@ -139,7 +141,7 @@ namespace LightPress
                     ? "M 8 3 A 5 5 0 1 0 8.01 3 M 8 0 V 1.6 M 8 14.4 V 16 M 0 8 H 1.6 M 14.4 8 H 16 M 2.3 2.3 L 3.4 3.4 M 12.6 12.6 L 13.7 13.7 M 2.3 13.7 L 3.4 12.6 M 12.6 3.4 L 13.7 2.3"
                     : "M 10.5 1.5 A 6.5 6.5 0 1 0 14.5 12 A 5.2 5.2 0 1 1 10.5 1.5 Z");
             }
-            Btn("ThemeToggle").ToolTip = dark ? "切换到浅色主题" : "切换到深色主题";
+            Btn("ThemeToggle").ToolTip = "外观  ·  " + (Theme.SystemMode ? "跟随系统" : dark ? "深色" : "浅色");
         }
 
         internal MainWindow()
@@ -181,8 +183,9 @@ namespace LightPress
                 bool max = Window.WindowState == WindowState.Maximized;
                 Find<System.Windows.Shapes.Path>("MaxIcon").Data = Geometry.Parse(max ?
                     "M0 3 H8 V11 H0 Z M3 3 V0 H11 V8 H8" : "M0 0 H10 V10 H0 Z");
-                Find<Border>("Root").Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + 4) : new Thickness(0);
+                NativeCorners.Apply(Window);
             };
+            Window.SourceInitialized += (s,e) => NativeCorners.Apply(Window);
             Window.Closing += OnClosing;
             Window.Closed += (s, e) => {
                 CancelProjection();
@@ -193,23 +196,24 @@ namespace LightPress
                 resultCache.Save();
             };
             SetupRules();
+            SetupWorkspace();
             Btn("PhotoPause").Click += (s,e) => PauseRead(false);
             Btn("VideoPause").Click += (s,e) => PauseRead(true);
             Btn("PhotoStop").Click += (s,e) => StopRead(false);
             Btn("VideoStop").Click += (s,e) => StopRead(true);
             Btn("ClearSelection").Click += (s,e) => ClearSelection();
-            Btn("Help").Click += (s, e) => ShowText("轻压 1.4   ·   使用说明",
-                "扫描\n选择磁盘或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
-                "预览和排除\n单击缩略图、双击文件行或按 Enter 打开预览。方向键切换，滚轮缩放，空格勾选。右键可复制路径或排除所在目录。长期规则在「排除目录」中管理。\n\n" +
+            Btn("Help").Click += (s, e) => ShowText("轻压 1.5   ·   使用说明",
+                "扫描\n展开磁盘勾选目录或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
+                "预览和排除\n单击文件行快速预览，双击用默认应用打开。单击缩略图或按 Enter 打开独立预览。方向键切换，滚轮缩放，空格勾选。右键可复制路径或排除所在目录。长期规则在「排除目录」中管理。\n\n" +
                 "后台任务\n图片初筛与读取码率可以同时运行，目标以启动时为准。可分别暂停或停止，切换筛选不会改变任务范围。写入文件时会暂停后台读取。\n\n" +
-                "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组至少 5 张才判断偏大。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
+                "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组不足 5 张时只参考格式对应的位/像素门槛。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
                 "冗余分析\n勾选文件后只读抽样。点击分析结果查看缩放对比、JPEG 量化或规律重帧线索。「待复核」用于挑选试压对象，不能据此确定原始规格。\n\n" +
-                "试压\n勾选文件后试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
-                "保存\nJPG 质量越高，文件通常越大。透明区域转为白底，覆盖模式会跳过透明图片。图片元数据可能丢失。视频保持分辨率，音频直接复制。\n\n" +
+                "批量处理\n类型与处理状态可组合筛选。分析、试压与压缩只作用于当前列表中已勾选的文件。选中行后可右键批量勾选。试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
+                "保存\n更多设置可调整格式、尺寸、帧率及编码器。默认保留尺寸和帧率。格式转换或缩放后的副本可能更大。图片可能丢失元数据，覆盖只替换通过校验且更小的结果。\n\n" +
                 "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
                 "本机编码环境\n" + (encoder.Diagnosis ?? "正在检测编码器") + "\n\n" + LicenseText());
-            Btn("ThemeToggle").Click += (s, e) => ApplyTheme(!Theme.IsDark, true);
+            Btn("ThemeToggle").Click += (s, e) => ChooseTheme();
             Btn("GpuBadgeButton").Click += (s, e) => ShowText("本机编码环境", encoder.Diagnosis ?? "正在检测编码器，请稍候。");
             Btn("NoMatchesReset").Click += (s, e) => ResetFilters();
             Btn("EmptyAddFolder").Click += async (s, e) => {
@@ -221,6 +225,7 @@ namespace LightPress
                 catch (Exception ex) { Notice(ex.Message); }
             };
             Window.PreviewKeyDown += async (s, e) => {
+                if (OptionsOpen) { if (e.Key == Key.Escape) { ToggleOptions(); e.Handled = true; } return; }
                 if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && search.IsVisible && search.IsEnabled)
                 {
                     search.Focus();
@@ -248,7 +253,7 @@ namespace LightPress
                 catch (Exception ex) { Notice(ex.Message); }
             };
             Window.PreviewDragOver += (s, e) => {
-                bool ok = !scanning && !saving && e.Data.GetDataPresent(DataFormats.FileDrop);
+                bool ok = !scanning && !saving && !OptionsOpen && e.Data.GetDataPresent(DataFormats.FileDrop);
                 e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
                 if (ok)
                 {
@@ -275,7 +280,7 @@ namespace LightPress
             Window.PreviewDrop += async (s, e) => {
                 dropWatchdog.Stop();
                 Show("DropOverlay", false);
-                if (scanning || saving || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+                if (scanning || saving || OptionsOpen || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
                 e.Handled = true;
                 await AddExistingFolders((string[])e.Data.GetData(DataFormats.FileDrop));
             };
@@ -322,13 +327,16 @@ namespace LightPress
                 trialCache.Clear();
                 InvalidateTrials(true);
             };
-            foreach (var q in new[] { "Q80", "Q90", "Q95" })
+            foreach (var q in new[] { "Q80", "Q90", "Q95", "Custom" })
                 Find<RadioButton>(q).Checked += (s, e) => { trialCache.Clear(); InvalidateTrials(false); };
-            string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter" };
+            string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter", "AnyStatus" };
             foreach (string tab in tabs)
                 Find<RadioButton>(tab).Checked += (s, e) => {
                     Interacted();
-                    filter = Array.IndexOf(tabs, ((RadioButton)s).Name);
+                    int index = Array.IndexOf(tabs, ((RadioButton)s).Name);
+                    if (index < 3) mediaType = index;
+                    else filter = index == 6 ? 0 : index;
+                    ClearPreview();
                     if (!updating) Refresh();
                 };
 
@@ -343,52 +351,19 @@ namespace LightPress
                 searchTimer.Stop();
                 searchTimer.Start();
             };
-            searchTimer.Tick += (s, e) => { searchTimer.Stop(); query = search.Text.Trim(); Refresh(); };
+            searchTimer.Tick += (s, e) => { searchTimer.Stop(); query = search.Text.Trim(); ClearPreview(); Refresh(); };
             table.PreviewKeyDown += (s,e) => {
                 Interacted();
                 var row = table.SelectedItem as Media;
                 if ((e.Key == Key.Space || e.Key == Key.Enter) && Ancestor<ButtonBase>(e.OriginalSource as DependencyObject) != null) return;
                 if (e.Key == Key.Space && row != null) { if (!saving) row.Chosen = !row.Chosen; e.Handled = true; }
                 if (e.Key == Key.Enter && row != null) { Preview(row); e.Handled = true; }
-                if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { SelectRows(true, false); e.Handled = true; }
+                if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) { table.SelectAll(); e.Handled = true; }
                 if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && row != null)
                 { if (!CopyPath(row.OriginalPath)) Notice("剪贴板暂不可用。"); e.Handled = true; }
             };
             table.PreviewMouseWheel += (s,e) => Interacted();
-            table.PreviewMouseDown += (s,e) => {
-                Interacted();
-                var source = e.OriginalSource as DependencyObject;
-                var target = Ancestor<ButtonBase>(source);
-                if (target != null && e.ChangedButton != MouseButton.Right)
-                {
-                    if (target is CheckBox && (string)target.Tag == "Choose" && e.ChangedButton == MouseButton.Left)
-                    {
-                        var mark = (Media)target.DataContext;
-                        if (!saving && !projecting && (Keyboard.Modifiers & ModifierKeys.Shift) != 0 &&
-                            lastChecked != null && lastChecked.InView && lastChecked != mark)
-                        {
-                            SelectRange(lastChecked, mark);
-                            e.Handled = true;
-                        }
-                        lastChecked = mark;
-                    }
-                    return;
-                }
-                var line = Ancestor<DataGridRow>(source);
-                var row = line == null ? null : line.Item as Media;
-                if (row == null) return;
-                if (e.ChangedButton == MouseButton.Right)
-                {
-                    table.SelectedItem = row;
-                    Details(line, row, true);
-                    e.Handled = true;
-                }
-                else if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2)
-                {
-                    Preview(row);
-                    e.Handled = true;
-                }
-            };
+            SetupResults();
             table.Sorting += OnTableSorting;
             table.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => {
                 var button = e.OriginalSource as Button;
@@ -426,12 +401,12 @@ namespace LightPress
                 {
                     bool fixedDrive = drive.DriveType == DriveType.Fixed;
                     if (!fixedDrive && drive.DriveType != DriveType.Removable) continue;
-                    if (drive.IsReady) AddRoot(drive.Name, fixedDrive, Display.Size(drive.AvailableFreeSpace), !fixedDrive);
+                    if (drive.IsReady) AddRoot(drive.Name, false, Display.Size(drive.AvailableFreeSpace), !fixedDrive);
                 }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
-            Window.Loaded += async (s, e) => SetGpu(await System.Threading.Tasks.Task.Run(() => encoder.Detect()));
+            Window.Loaded += async (s, e) => await DetectEncoder();
         }
 
         static T Ancestor<T>(DependencyObject node) where T : DependencyObject
@@ -443,53 +418,10 @@ namespace LightPress
 
         internal void SetGpu(bool available)
         {
-            Text("GpuText").Text = available ? "NVENC 已就绪" : "仅图片可压缩";
+            Text("GpuText").Text = available ? (encoder.Cpu ? "CPU 已就绪" : "NVENC 已就绪") : "视频编码不可用";
             Find<System.Windows.Shapes.Ellipse>("GpuDot").SetResourceReference(
                 System.Windows.Shapes.Shape.FillProperty, available ? "SaveDot" : "WarnDot");
             Btn("GpuBadgeButton").ToolTip = (encoder.Diagnosis ?? "正在检测编码器") + "\n\n点击查看详情";
-        }
-
-        internal void AddRoot(string path, bool selected, string free = null, bool removable = false)
-        {
-            var host = Find<StackPanel>("Roots");
-            var dock = new DockPanel { Height = 34 };
-            var line = new DockPanel { LastChildFill = true };
-            var toggle = new CheckBox { Content = line, IsChecked = selected, Padding = new Thickness(8,0,0,0),
-                ToolTip = path, VerticalAlignment = VerticalAlignment.Stretch, HorizontalAlignment = HorizontalAlignment.Stretch };
-            roots.Add(path, toggle);
-            if (free == null)
-            {
-                var remove = new Button { Style = (Style)Application.Current.FindResource("Flat"), Content = "×", Width = 24, Height = 24,
-                    Padding = new Thickness(0), FontSize = 15, ToolTip = "移除文件夹" };
-                remove.SetResourceReference(Control.ForegroundProperty, "Muted");
-                remove.Click += (s, e) => { roots.Remove(path); host.Children.Remove(dock); };
-                DockPanel.SetDock(remove, Dock.Right);
-                dock.Children.Add(remove);
-            }
-            else
-            {
-                var space = new TextBlock { Text = free + " 可用", FontSize = 11,
-                    VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4,0,0,0) };
-                space.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-                System.Windows.Documents.Typography.SetNumeralAlignment(space, FontNumeralAlignment.Tabular);
-                DockPanel.SetDock(space, Dock.Right);
-                line.Children.Add(space);
-            }
-            var glyph = new System.Windows.Shapes.Path {
-                Data = Geometry.Parse(free == null ? "M0 2 H5.5 L7.5 4 H14.5 V13.5 H0 Z" :
-                  "M0 8 L2.6 2 H13.4 L16 8 V13.5 H0 Z M0 8 H16 M11.5 10.8 H13.5"),
-                StrokeThickness = 1.35, VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0,0,7,0)
-            };
-            glyph.SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Sub");
-            line.Children.Add(glyph);
-            var label = new TextBlock { Text = free != null ?
-                (removable ? "移动磁盘 (" : "本地磁盘 (") + path.TrimEnd('\\') + ")" : path,
-                FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-            label.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
-            line.Children.Add(label);
-            dock.Children.Add(toggle);
-            host.Children.Add(dock);
         }
 
         async Task AddExistingFolders(string[] paths)
@@ -514,31 +446,5 @@ namespace LightPress
             if (list.Children.Count > 0) ((FrameworkElement)list.Children[list.Children.Count - 1]).BringIntoView();
         }
 
-        void Details(FrameworkElement anchor, Media row, bool pointer = false)
-        {
-            Interacted();
-            var menu = new ContextMenu { PlacementTarget = anchor,
-                Placement = pointer ? PlacementMode.MousePoint : PlacementMode.Bottom,
-                FontFamily = Window.FontFamily, FontSize = 12.5 };
-            Action<string,Action> add = (name, action) => {
-                var entry = new MenuItem { Header = name };
-                entry.Click += (s,e) => action();
-                menu.Items.Add(entry);
-            };
-            if (!row.Video) add("预览图片", () => Preview(row));
-            add("查看详情", () => ShowText(row.Name, row.Details));
-            if (row.Analysis != null) add("查看分析报告", () => ShowAnalysis(row));
-            menu.Items.Add(new Separator());
-            add("复制原路径", () => { if (!CopyPath(row.Source)) Notice("剪贴板暂不可用。"); });
-            if (row.Backup != null) add("复制备份路径", () => { if (!CopyPath(row.Backup)) Notice("剪贴板暂不可用。"); });
-            add(row.Backup == null ? "定位原文件" : "定位原件备份", () => Locate(row.OriginalPath));
-            if (row.Output != null) add("定位压缩文件", () => Locate(row.Output));
-            menu.Items.Add(new Separator());
-            var exclude = new MenuItem { Header = "排除所在目录",
-                ToolTip = row.Folder + "\n包括子目录，可撤销。", IsEnabled = !saving && !scanning };
-            exclude.Click += (s,e) => ChangeRule(row.Folder, true, true);
-            menu.Items.Add(exclude);
-            menu.IsOpen = true;
-        }
     }
 }

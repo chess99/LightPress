@@ -63,6 +63,48 @@ namespace LightPress
         public bool Video { get; private set; }
         public long Bytes { get; private set; }
         public DateTime ModifiedUtc { get; private set; }
+        public string FileFormat { get { return Path.GetExtension(Source).TrimStart('.').ToUpperInvariant(); } }
+        int Width { get { return Picture != null ? Picture.Width : Facts != null ? Facts.Width : 0; } }
+        int Height { get { return Picture != null ? Picture.Height : Facts != null ? Facts.Height : 0; } }
+        public long PixelCount { get { return (long)Width * Height; } }
+        public string Resolution { get { return PixelCount == 0 ? "—" : Width + "×" + Height; } }
+
+        // A measured or sampled saving supersedes weaker screening signals.
+        public int Priority
+        {
+            get
+            {
+                if (After > 0) return Ratio >= .50 ? 4 : Ratio >= .30 ? 3 : Ratio >= .10 ? 2 : 1;
+                if (ForReview || UnusuallyLarge) return ForReview && UnusuallyLarge ? 3 : 2;
+                if (Analysis != null && Analysis.Failure == null && Analysis.Enough) return 1;
+                return 0;
+            }
+        }
+        public string PriorityText
+        {
+            get
+            {
+                switch (Priority)
+                {
+                    case 4: return "很高";
+                    case 3: return "偏高";
+                    case 2: return "留意";
+                    case 1: return "较低";
+                    default: return "待测";
+                }
+            }
+        }
+        public string PriorityTip
+        {
+            get
+            {
+                if (After > 0) return (Estimated ? "抽样估计" : "编码结果") + " · " + Reduction +
+                    "。绿 <10%，黄 ≥10%，橙 ≥30%，红 ≥50%。节省比例不代表画质。";
+                if (UnusuallyLarge || ForReview) return (UnusuallyLarge ? (Peers.Count < PhotoComparison.Minimum ? "按绝对 BPP 偏高  " : "同组偏大  ") : "") +
+                    (ForReview ? "冗余分析待复核" : "") + "。建议先试压。";
+                return Priority == 1 ? "分析未见明显冗余，仍可试压。" : "证据不足。请先初筛、分析或试压。";
+            }
+        }
         public string Name { get; private set; }
         public string Folder { get; private set; }
         public string OriginalPath { get { return Backup ?? MediaPaths.ForIO(Source); } }
@@ -71,6 +113,7 @@ namespace LightPress
         {
             get
             {
+                if (Status == State.Skipped || Status == State.Error) return RowNote;
                 if (Folder.Length <= 35) return Folder;
                 return Folder.Substring(0, 3) + "…" + Folder.Substring(Folder.Length - 30);
             }
@@ -98,6 +141,10 @@ namespace LightPress
         public Inspection Analysis { get; private set; }
         public bool ForReview { get { return Analysis != null && Analysis.Review; } }
         public int ReviewOrder { get { return Analysis == null ? 0 : ForReview ? 3 : Analysis.Failure == null ? 2 : 1; } }
+        public string RowNote
+        {
+            get { return Status == State.Skipped || Status == State.Error ? Label + " · " + Detail : Subtitle; }
+        }
         public string Subtitle
         {
             get

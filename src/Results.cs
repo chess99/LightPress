@@ -25,6 +25,7 @@ namespace LightPress
 
             public void Select(Media row)
             {
+                if (!row.InView) return;
                 int delta = row.Chosen ? 1 : -1;
                 selected += delta;
                 bytes += delta * row.Bytes;
@@ -34,7 +35,6 @@ namespace LightPress
                     testedBytes += delta * row.Bytes;
                     saved += delta * Math.Max(row.Bytes - row.After, 0);
                 }
-                if (!row.InView) return;
                 visible += delta;
                 if (row.Video) selectedVideos += delta;
                 else selectedPhotos += delta;
@@ -63,6 +63,7 @@ namespace LightPress
             {
                 foreach (Media row in rows)
                 {
+                    if ((mediaType == 1 && row.Video) || (mediaType == 2 && !row.Video)) continue;
                     if (review) row.Chosen = row.ForReview && row.InView;
                     else if (recommended) row.Chosen = row.Status == State.Recommended && row.InView;
                     else if (row.InView) row.Chosen = choose;
@@ -132,7 +133,7 @@ namespace LightPress
                 switch (col.SortMemberPath)
                 {
                     case "PixelBits": case "DensityRatio": show = c.withPhoto > 0 || (photoRead != null && c.photos > 0); break;
-                    case "BitsPerSecond": show = c.withRate > 0 || filter == 2 || (videoRead != null && c.videos > 0); break;
+                    case "BitsPerSecond": show = c.withRate > 0 || mediaType == 2 || (videoRead != null && c.videos > 0); break;
                     case "ReviewOrder": show = c.visibleAnalysis; break;
                     case "After": case "Ratio": show = c.hasSizes || (!c.visibleAnalysis && c.withPhoto == 0 && c.withRate == 0); break;
                     default: continue;
@@ -199,7 +200,7 @@ namespace LightPress
             Show("ClearSelection", c.selected != 0);
         }
 
-        Media lastChecked;
+
         internal void SelectRange(Media start, Media last)
         {
             if (saving || projecting || view == null) return;
@@ -219,10 +220,10 @@ namespace LightPress
         void ClearSelection()
         {
             if (saving) return;
-            lastChecked = null;
+
             Interacted();
             updating = true;
-            try { foreach (var row in rows) if (row.Chosen) row.Chosen = false; }
+            try { foreach (var row in rows) if (row.InView && row.Chosen) row.Chosen = false; }
             finally { updating = false; }
             Totals();
         }
@@ -239,16 +240,16 @@ namespace LightPress
         ListSortDirection direction;
         internal Task ViewReady { get { return projectionTask; } }
 
-        static bool Match(Media row, long photos, long videos, int kind, string text)
+        static bool Match(Media row, long photos, long videos, int kind, int type, string text)
         {
             if (row.Excluded || !row.Meets(photos, videos)) return false;
-            if ((kind == 1 && row.Video) || (kind == 2 && !row.Video) ||
+            if ((type == 1 && row.Video) || (type == 2 && !row.Video) ||
                 (kind == 3 && row.Status != State.Recommended) || (kind == 4 && row.Status != State.Saved) ||
                 (kind == 5 && (!row.CanSelect || !row.ForReview))) return false;
             return text.Length == 0 || row.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
-        bool Matches(object obj) { return Match((Media)obj, minPhoto, minVideo, filter, query); }
+        bool Matches(object obj) { return Match((Media)obj, minPhoto, minVideo, filter, mediaType, query); }
 
         void CancelProjection()
         {
@@ -296,6 +297,7 @@ namespace LightPress
             var photos = minPhoto;
             var videos = minVideo;
             var kind = filter;
+            int type = mediaType;
             var text = query;
             var sort = order;
             var desc = direction;
@@ -310,7 +312,7 @@ namespace LightPress
                     foreach (var row in library)
                     {
                         token.ThrowIfCancellationRequested();
-                        if (Match(row, photos, videos, kind, text)) items.Add(row);
+                        if (Match(row, photos, videos, kind, type, text)) items.Add(row);
                     }
                     if (!string.IsNullOrEmpty(sort))
                         FastMediaComparer.SortSnapshot(items, sort, desc, peers, token);

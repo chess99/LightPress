@@ -33,6 +33,11 @@ namespace LightPress
             Refresh();
         }
 
+        internal List<Media> CheckedVisible()
+        {
+            return view.Cast<Media>().Where(m => m.Chosen && m.CanSelect && !m.Excluded && Matches(m)).ToList();
+        }
+
         internal void ResetFilters()
         {
             if (scanning) return;
@@ -45,6 +50,7 @@ namespace LightPress
             searchTimer.Stop();
             query = "";
             Find<RadioButton>("All").IsChecked = true;
+            Find<RadioButton>("AnyStatus").IsChecked = true;
             updating = false;
             ApplyLimits();
         }
@@ -62,7 +68,7 @@ namespace LightPress
             CancelProjection();
             ClosePreview();
             ClearUndo();
-            lastChecked = null;
+            ClearPreview();
             scanStats = stats;
             updating = true;
             foreach (var old in rows) old.PropertyChanged -= selectionChanged;
@@ -76,6 +82,7 @@ namespace LightPress
             }
             Text("ScanLabel").Text = "重新扫描";
             Find<RadioButton>("All").IsChecked = true;
+            Find<RadioButton>("AnyStatus").IsChecked = true;
             search.Clear();
             query = "";
             searchTimer.Stop();
@@ -309,7 +316,7 @@ namespace LightPress
         internal async Task Inspect()
         {
             if (Busy || view == null || projecting) return;
-            var items = rows.Where(x => x.Chosen && !x.Excluded).ToList();
+            var items = CheckedVisible();
             if (items.Count == 0) return;
             var token = Begin("正在抽样…", false);
             int completed = 0, review = 0, failed = 0;
@@ -421,7 +428,7 @@ namespace LightPress
         internal async Task Process(bool trial)
         {
             if (Busy) return;
-            var items = rows.Where(x => x.Chosen && !x.Excluded).ToList();
+            var items = CheckedVisible();
             if (items.Count == 0) return;
             bool replace = On("Overwrite");
             if (items.All(x => x.Video) && !encoder.Available)
@@ -429,11 +436,11 @@ namespace LightPress
                 Notice(encoder.Diagnosis ?? "正在检测编码器，请稍后再试。");
                 return;
             }
-            int hidden = items.Count(x => !Matches(x));
-            if (!trial && (replace || hidden != 0))
+            ClearPreview();
+            if (!trial && (replace || (items.Any(x => x.Video) && items.Any(x => !x.Video))))
             {
                 string prompt = "将处理 " + items.Count + " 项" +
-                    (hidden == 0 ? "。" : "，含当前列表外的 " + hidden + " 项。") +
+                    "（图片 " + items.Count(x => !x.Video) + "，视频 " + items.Count(x => x.Video) + "）。" +
                     (replace ? "\n\n校验通过后，原件移至同目录的「压缩前备份」。格式和扩展名可能变化，图片元数据可能丢失。保留备份期间仍占用空间。" : "") +
                     "\n\n确认开始压缩？";
                 if (MessageBox.Show(Window, prompt, "轻压", MessageBoxButton.YesNo,
@@ -441,7 +448,7 @@ namespace LightPress
             }
 
             var reservations = new PathReservation();
-            var processor = new Processor(Quality, replace, trial, encoder, trialCache, reservations);
+            var processor = new Processor(Quality, replace, trial, encoder, trialCache, reservations) { Format = outputFormat, LongEdge = photoEdge, Policy = policy };
             var token = Begin(trial ? "准备试压…" : "准备压缩…", false, !trial);
             int complete = 0, low = 0, skipped = 0, failed = 0;
             long gain = 0;
@@ -475,7 +482,7 @@ namespace LightPress
                             else
                             {
                                 complete++;
-                                gain += Math.Max(0, upd.Row.Bytes - upd.Row.After);
+                                gain += upd.Row.Bytes - upd.Row.After;
                             }
                         }
                     }
@@ -509,7 +516,7 @@ namespace LightPress
                 var tasks = new List<Task>();
                 if (photos.Count > 0)
                 {
-                    int photoWorkers = Math.Max(1, Math.Min(Environment.ProcessorCount, 10));
+                    int photoWorkers = ImagePolicy.Tool == null ? Math.Max(1, Math.Min(Environment.ProcessorCount, 10)) : 1;
                     tasks.Add(MemoryBudgetPool.RunAsync(photos, photoWorkers, MemoryBudgetPool.DefaultMaxBudget,
                         m => MemoryBudgetPool.EstimatePhotoBytes(m, MemoryBudgetPool.DefaultMaxBudget),
                         row => {
@@ -534,7 +541,7 @@ namespace LightPress
                 drain();
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
                     "  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
-                    "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
+                    "已保存 " + complete + " 项，文件" + (gain < 0 ? "增加 " : "减小 ") + Display.Size(Math.Abs(gain)));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
                 if (!trial && complete > 0) message += replace ? "  ·  原件已备份" : "  ·  已保留原件";
             }
@@ -543,7 +550,7 @@ namespace LightPress
                 batching = false;
                 drain();
                 message = "已停止  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
-                    "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
+                    "已保存 " + complete + " 项，文件" + (gain < 0 ? "增加 " : "减小 ") + Display.Size(Math.Abs(gain)));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
             }
             catch (Exception ex) { message = "任务中断：" + ex.GetBaseException().Message; }
@@ -557,7 +564,7 @@ namespace LightPress
                 {
                     if (!applied.ContainsKey(kv) && kv.Status == State.Working) kv.Update();
                 }
-                if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("All").IsChecked = true;
+                if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("AnyStatus").IsChecked = true;
                 Finish(message);
             }
         }

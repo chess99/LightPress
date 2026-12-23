@@ -37,6 +37,10 @@ namespace LightPress
         public readonly bool Replace;
         public readonly bool Trial;
         readonly VideoEncoder encoder;
+        internal string Format = "JPG";
+        internal int LongEdge;
+        internal ImagePolicy Policy { get; set; }
+
         readonly TrialCache trialCache;
         readonly PathReservation reservations;
 
@@ -46,7 +50,7 @@ namespace LightPress
         internal Processor(int quality, bool replace, bool trial, VideoEncoder tools,
             TrialCache cache, PathReservation pathReservations)
         {
-            if (quality != 80 && quality != 90 && quality != 95)
+            if (quality < 1 || quality > 100)
                 throw new ArgumentOutOfRangeException("quality");
             Quality = quality;
             Replace = replace;
@@ -112,7 +116,7 @@ namespace LightPress
             token.ThrowIfCancellationRequested();
             CheckSource(item);
             if (encoder == null || !encoder.Available)
-                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 NVIDIA H.265 编码器。");
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 所选编码器。");
 
             string ext = VideoEncoder.Extension(item.Source);
             string sourcePath = MediaPaths.ForIO(item.Source);
@@ -191,7 +195,7 @@ namespace LightPress
                     return new Result(recommended ? State.Recommended : State.LittleGain, text, stage.Length)
                         { Estimated = stage.Plan.Sampled, Facts = stage.Plan.Facts };
                 }
-                if (stage.Length >= stage.Item.Bytes)
+                if (stage.Length >= stage.Item.Bytes && (Replace || (encoder.HeightLimit == 0 && encoder.FrameLimit == 0)))
                     return new Result(State.Skipped, "压缩后没有变小，未保存。", stage.Length) { Facts = stage.Plan.Facts };
                 File.SetLastWriteTimeUtc(stage.Temp, stage.Item.ModifiedUtc);
                 if (stage.SourceLock != null) { stage.SourceLock.Dispose(); stage.SourceLock = null; }
@@ -245,8 +249,8 @@ namespace LightPress
             token.ThrowIfCancellationRequested();
             CheckSource(item);
             if (item.Video && (encoder == null || !encoder.Available))
-                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 NVIDIA H.265 编码器。");
-            string ext = item.Video ? VideoEncoder.Extension(item.Source) : ".jpg";
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 所选编码器。");
+            string ext = item.Video ? VideoEncoder.Extension(item.Source) : PictureOutput.Extension(item, Format, token);
             string sourcePath = MediaPaths.ForIO(item.Source);
             string folder = MediaPaths.ForIO(Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies));
             string target = MediaPaths.ForIO(Path.Combine(folder, Path.GetFileNameWithoutExtension(item.Source) + ext));
@@ -294,6 +298,10 @@ namespace LightPress
                         {
                             length = encoder.Convert(sourcePath, item.Bytes, temp, ext, Trial, Replace, token, report, out sampled, out facts);
                         }
+                        else if (Policy != null && ImagePolicy.Tool != null)
+                            length = Policy.Convert(item, source, Trial ? null : temp, ext, LongEdge, Quality, token, out note);
+                        else if (Format != "JPG" || LongEdge != 0)
+                            length = Photo.ConvertFormat(source, Trial ? null : temp, Quality, Replace, token, out note, ext, LongEdge, encoder);
                         else if (!Trial && trialCache != null)
                         {
                             TrialCache.Entry cached;
@@ -331,8 +339,23 @@ namespace LightPress
                             return new Result(recommended ? State.Recommended : State.LittleGain, text + note, length)
                                 { Estimated = sampled, Facts = facts };
                         }
-                        if (length >= item.Bytes) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
-                        File.SetLastWriteTimeUtc(temp, item.ModifiedUtc);
+                        bool conversion = item.Video ? encoder.HeightLimit > 0 || encoder.FrameLimit > 0 :
+                            LongEdge > 0 || (Policy != null && !Policy.Same(ImagePolicy.Defaults())) ||
+                            (Format != "JPG" && Format != "Original" &&
+                                !String.Equals(ext, Path.GetExtension(item.Source), StringComparison.OrdinalIgnoreCase));
+                        if (length >= item.Bytes && (Replace || !conversion)) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
+                        if (item.Video || Policy == null || Policy.Dates)
+                        {
+                            if (!item.Video && Policy != null)
+                                File.SetCreationTimeUtc(temp, File.GetCreationTimeUtc(sourcePath));
+                            File.SetLastWriteTimeUtc(temp, item.ModifiedUtc);
+                        }
+                        else
+                        {
+                            DateTime now = DateTime.UtcNow;
+                            File.SetCreationTimeUtc(temp, now);
+                            File.SetLastWriteTimeUtc(temp, now);
+                        }
                     }
                     CheckFolder(folder);
                     if (!Replace) Directory.CreateDirectory(folder);

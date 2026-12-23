@@ -12,7 +12,44 @@ namespace LightPress
 {
     internal sealed class VideoEncoder
     {
-        const string Encode = " -c:v hevc_nvenc -preset p4 -tune hq -rc vbr -cq 21 -b:v 0";
+        internal string Codec { get; private set; }
+        internal int Cq { get; private set; }
+        internal bool Cpu { get; private set; }
+        internal int FrameLimit { get; private set; }
+        internal int HeightLimit { get; private set; }
+        internal int Preset { get; private set; }
+        internal string Description
+        {
+            get { return (Codec == "hevc" ? "H.265" : Codec == "h264" ? "H.264" : "AV1") +
+                (Cpu ? "  ·  CRF " : "  ·  CQ ") + Cq + "  ·  P" + Preset; }
+        }
+        internal void Configure(string codec, int cq, int preset, bool cpu = false, int fps = 0, int height = 0)
+        {
+            if (codec != "hevc" && codec != "h264" && codec != "av1") throw new ArgumentException("codec");
+            if (cq < 1 || cq > 51 || preset < 1 || preset > 7) throw new ArgumentOutOfRangeException();
+            if (fps < 0 || height < 0) throw new ArgumentOutOfRangeException();
+            Cpu = cpu;
+            FrameLimit = fps;
+            HeightLimit = height;
+            Codec = codec;
+            Cq = cq;
+            Preset = preset;
+            Available = false;
+        }
+        string Encode
+        {
+            get
+            {
+                if (Cpu)
+                {
+                    if (Codec == "av1") return " -c:v libsvtav1 -preset " + (13 - Preset) + " -crf " + Cq;
+                    string speed = new[] { "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow" }[Preset - 1];
+                    return " -c:v " + (Codec == "hevc" ? "libx265" : "libx264") + " -preset " + speed +
+                        " -crf " + Cq + " -threads 6";
+                }
+                return " -c:v " + Codec + "_nvenc -preset p" + Preset +
+                " -tune hq -rc vbr -cq " + Cq + " -b:v 0"; }
+        }
         const string Input = " -protocol_whitelist file,pipe -format_whitelist mov,matroska,webm,avi,asf,flv,mpegts,mpeg,mpegvideo";
         const string Cli = "-nostdin -hide_banner -v error -xerror";
         static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -29,6 +66,7 @@ namespace LightPress
 
         internal VideoEncoder(string directory, string searchPath)
         {
+            Configure("hevc", 21, 4);
             // Never implicitly execute a program from the current directory or a media folder.
             var dirs = String.IsNullOrWhiteSpace(directory) ? (searchPath ?? "").Split(';') : new[] { directory };
             foreach (string dir in dirs)
@@ -62,7 +100,7 @@ namespace LightPress
                     Task.WaitAll(probeTask, encTask);
                 }
                 Available = true;
-                Diagnosis = "H.265 硬件编码测试通过 · NVENC / CQ 21 / P4\n" + ffmpeg + "\n" + ffprobe;
+                Diagnosis = Description + (Cpu ? " CPU" : " NVENC") + " 编码测试通过\n" + ffmpeg + "\n" + ffprobe;
             }
             catch (AggregateException ae)
             {
@@ -70,7 +108,7 @@ namespace LightPress
             }
             catch (Exception e)
             {
-                Diagnosis = "硬件编码测试未通过。请检查 NVIDIA 显卡和驱动。\n" + e.Message;
+                Diagnosis = (Cpu ? "请检查 FFmpeg 是否包含所选 CPU 编码器。" : "请检查 NVIDIA 显卡和驱动。") + "\n" + e.Message;
             }
             return Available;
         }
@@ -87,7 +125,7 @@ namespace LightPress
         static string Quote(string path) { return "\"" + path + "\""; }
         static string Seconds(double value) { return value.ToString("0.###", Invariant); }
 
-        static string Execute(string exe, string args, CancellationToken token, Action<string> onLine = null,
+        internal static string Execute(string exe, string args, CancellationToken token, Action<string> onLine = null,
                               MemoryStream binary = null)
         {
             token.ThrowIfCancellationRequested();
@@ -515,6 +553,30 @@ namespace LightPress
             };
         }
 
+        internal Stream Poster(string file, CancellationToken token)
+        {
+            if (ffmpeg == null) throw new Skip("需要 FFmpeg。");
+            var output = new MemoryStream();
+            using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+            {
+                timeout.CancelAfter(12000);
+                Execute(ffmpeg, Cli + Input + " -threads 2 -i " + Quote(MediaPaths.ForIO(file)) +
+                    " -map 0:v:0 -an -frames:v 1 -vf scale=480:300:force_original_aspect_ratio=decrease -c:v png -f image2pipe pipe:1",
+                    timeout.Token, null, output);
+            }
+            output.Position = 0;
+            return output;
+        }
+
+        internal static int[] Fit(int width, int height, int limit)
+        {
+            if (limit == 0) return new[] { width, height };
+            double factor = Math.Min(1, Math.Min((double)limit / Math.Min(width,height),
+                (limit * 16.0 / 9) / Math.Max(width,height)));
+            return new[] { Math.Max(2, (int)Math.Round(width * factor / 2) * 2),
+                           Math.Max(2, (int)Math.Round(height * factor / 2) * 2) };
+        }
+
         internal sealed class VideoPlan
         {
             internal Info Original;
@@ -567,12 +629,26 @@ namespace LightPress
             Action<double, string> report)
         {
             string prefix = Cli + " -n -progress pipe:1" + Input;
+            var facts = plan.Facts;
+            var pix = plan.PixFmt;
+            string ext = plan.Ext;
+            if (pix == "p010le" && Codec == "h264") throw new Skip("请用 H.265 或 AV1 保留 10 位色深。");
+            string tag = Codec == "hevc" ? "hvc1" : Codec == "h264" ? "avc1" : "av01";
+            var size = Fit(facts.Width, facts.Height, HeightLimit);
+            var filters = new List<string>();
+            if (size[0] != facts.Width || size[1] != facts.Height)
+                filters.Add("scale=" + size[0] + ":" + size[1] + ":flags=lanczos");
+            bool reduce = FrameLimit > 0 && facts.Fps > FrameLimit;
+            if (reduce) filters.Add("fps=" + FrameLimit);
+            if (pix == "p010le" && Cpu) pix = "yuv420p10le";
+            string dest = " -map 0:v:0 -map 0:a? -map 0:s? -map_metadata 0 -c:a copy -c:s copy" +
+                (filters.Count == 0 ? "" : " -vf " + String.Join(",", filters)) +
+                Encode + " -pix_fmt " + pix + " -fps_mode passthrough" +
+                (ext == ".mp4" ? " -tag:v " + tag + " -movflags +faststart -f mp4 " : " -f matroska ") + Quote(temp);
             if (plan.Sampled)
             {
                 // Drop -movflags +faststart on throwaway trial segments to avoid rewriting the entire temp MP4 before deleting it.
-                string trialDest = " -map 0:v:0 -map 0:a? -map 0:s? -map_metadata 0 -c:a copy -c:s copy" +
-                    Encode + " -pix_fmt " + plan.PixFmt + " -fps_mode passthrough" +
-                    (plan.Ext == ".mp4" ? " -tag:v hvc1 -f mp4 " : " -f matroska ") + Quote(temp);
+                string trialDest = dest.Replace(" -movflags +faststart", "");
                 const double fragment = 4;
                 double bytesPerSec = 0;
                 for (int i = 0; i < 3; i++)
@@ -586,9 +662,6 @@ namespace LightPress
                 }
                 return (long)Math.Ceiling(bytesPerSec * plan.Original.Duration / 3);
             }
-            string dest = " -map 0:v:0 -map 0:a? -map 0:s? -map_metadata 0 -c:a copy -c:s copy" +
-                Encode + " -pix_fmt " + plan.PixFmt + " -fps_mode passthrough" +
-                (plan.Ext == ".mp4" ? " -tag:v hvc1 -movflags +faststart -f mp4 " : " -f matroska ") + Quote(temp);
             Execute(ffmpeg, prefix + " -i " + Quote(plan.Path) + " -map_chapters 0" + dest, token,
                 Progress(plan.Original.Duration, 0, 0.84, trial ? "试压" : "编码", report));
             return new FileInfo(temp).Length;
@@ -599,15 +672,17 @@ namespace LightPress
         {
             if (plan.Sampled) return;
             // A larger file is always discarded by Processor, so don't decode it again.
-            if (!trial && outputBytes >= plan.OriginalBytes) return;
+            if (!trial && outputBytes >= plan.OriginalBytes && HeightLimit == 0 && FrameLimit == 0) return;
+            var size = Fit(plan.Facts.Width, plan.Facts.Height, HeightLimit);
+            bool reduce = FrameLimit > 0 && plan.Facts.Fps > FrameLimit;
             var video = plan.Original.Video;
             var result = Probe(temp, token);
             var encoded = result.Video;
-            if (encoded.codec_name != "hevc" || encoded.Rotation != 0 ||
-                encoded.width != (plan.Swapped ? video.height : video.width) ||
-                encoded.height != (plan.Swapped ? video.width : video.height) ||
+            if (encoded.codec_name != Codec || encoded.Rotation != 0 ||
+                encoded.width != size[0] || encoded.height != size[1] ||
+                (reduce && Math.Abs(Facts(result, outputBytes).Fps - FrameLimit) > 0.1) ||
                 Math.Abs(plan.Original.Duration - result.Duration) > Math.Max(0.5, Math.Min(2, plan.Original.Duration * 0.01)) ||
-                (video.nb_frames != null && encoded.nb_frames != null && video.nb_frames != encoded.nb_frames) ||
+                (!reduce && video.nb_frames != null && encoded.nb_frames != null && video.nb_frames != encoded.nb_frames) ||
                 !plan.Original.Audio.SequenceEqual(result.Audio) || plan.Original.Subtitles != result.Subtitles)
                 throw new InvalidDataException("输出校验失败，画面、时长或轨道与原文件不匹配。");
             // Keep strict CPU libavcodec -xerror decode verification (never rely on permissive NVDEC).
