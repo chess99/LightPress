@@ -80,7 +80,7 @@ namespace LightPress
             return 1;
         }
 
-        static BitmapSource Upright(BitmapSource image, int orientation)
+        internal static BitmapSource Upright(BitmapSource image, int orientation)
         {
             if (orientation < 2 || orientation > 8) return image;
             var m = Matrix.Identity;
