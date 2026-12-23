@@ -12,7 +12,6 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Interop;
-using System.Windows.Markup;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -97,41 +96,20 @@ namespace LightPress
             return dialog;
         }
 
-        void ShowAnalysis(Media row)
+        void ShowAnalysis(Media row, Window owner = null)
         {
             if (row.Analysis == null) return;
             var dialog = AnalysisDialog(row);
-            dialog.Owner = Window;
+            dialog.Owner = owner ?? Window;
             dialog.MaxHeight = Math.Min(SystemParameters.WorkArea.Height, Window.ActualHeight);
             dialog.MaxWidth = Math.Min(SystemParameters.WorkArea.Width, Window.ActualWidth);
-            dialog.ShowDialog();
-        }
-
-        void ShowText(string title, string message)
-        {
-            var panel = new TextBox { Text = message, TextWrapping = TextWrapping.Wrap, IsReadOnly = true,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(20, 16, 20, 16),
-                BorderThickness = new Thickness(0), Height = double.NaN, VerticalContentAlignment = VerticalAlignment.Top,
-                FontFamily = Window.FontFamily, FontSize = 13.5 };
-            panel.Template = (ControlTemplate)XamlReader.Parse(
-                "<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' TargetType='TextBox'>" +
-                "<Border Background='{TemplateBinding Background}'>" +
-                "<ScrollViewer Name='PART_ContentHost' Background='Transparent'/></Border></ControlTemplate>");
-            panel.SetResourceReference(TextBox.BackgroundProperty, "CardBg");
-            panel.SetResourceReference(TextBox.ForegroundProperty, "Ink");
-            TextBlock.SetLineHeight(panel, 23);
-            var dialog = new Window { Title = title, Owner = Window, Width = Math.Min(650, Window.ActualWidth * .9),
-                Height = Math.Min(490, Window.ActualHeight * .9), WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Icon = Window.Icon, ShowInTaskbar = false, Content = panel };
-            dialog.SetResourceReference(Window.BackgroundProperty, "CardBg");
-            dialog.SetResourceReference(Window.ForegroundProperty, "Ink");
-            dialog.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) dialog.Close(); };
             dialog.ShowDialog();
         }
 
         internal void ApplyTheme(bool dark, bool persist = true)
         {
             Theme.Apply(dark, persist);
+            if (help != null) NativeCorners.Apply(help);
             NativeCorners.Apply(Window);
             var icon = Find<System.Windows.Shapes.Path>("ThemeIcon");
             if (icon != null)
@@ -211,21 +189,11 @@ namespace LightPress
             Btn("PhotoStop").Click += (s,e) => StopRead(false);
             Btn("VideoStop").Click += (s,e) => StopRead(true);
             Btn("ClearSelection").Click += (s,e) => ClearSelection();
-            Btn("Help").Click += (s, e) => ShowText("轻压 1.5   ·   使用说明",
-                "扫描范围\n勾选目录会包含子目录。上级的横杠表示只选了部分子目录。点「已选」核对完整路径，再点路径定位。拖动目录下方的分隔条可调整高度，双击恢复自动高度。\n\n" +
-                "筛选\n调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
-                "预览和排除\n单击文件行快速预览，双击用默认应用打开。单击缩略图或按 Enter 打开独立预览。方向键切换，滚轮缩放，空格勾选。右键可复制路径或排除所在目录。长期规则在「排除目录」中管理。\n\n" +
-                "后台任务\n图片初筛与读取码率可以同时运行，目标以启动时为准。可分别暂停或停止，切换筛选不会改变任务范围。写入文件时会暂停后台读取。\n\n" +
-                "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组不足 5 张时只参考格式对应的位/像素门槛。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
-                "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
-                "冗余分析\n勾选文件后只读抽样。点击分析结果查看缩放对比、JPEG 量化或规律重帧线索。「待复核」用于挑选试压对象，不能据此确定原始规格。\n\n" +
-                "批量处理\n类型与状态可组合筛选。Shift 连选或 Ctrl 多选后右键批量勾选。分析、试压与压缩只处理当前列表中已勾选的文件。超过 30 秒的视频试压时取三段各 4 秒估算，≈ 表示估算值。\n\n" +
-                "保存\n更多设置可调整格式、尺寸、帧率及编码器。默认保留尺寸和帧率。格式转换或缩放后的副本可能更大。图片可能丢失元数据，覆盖只替换通过校验且更小的结果。\n\n" +
-                "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
-                "本机编码环境\n" + (encoder.Diagnosis ?? "正在检测编码器") + "\n\n" + LicenseText());
+            Btn("Help").Click += (s, e) => ShowHelp();
+            Window.CommandBindings.Add(new CommandBinding(ApplicationCommands.Help, (s, e) => ShowHelp()));
             Btn("ThemeToggle").Click += (s, e) => ChooseTheme();
             Btn("Columns").Click += (s, e) => ColumnMenu();
-            Btn("GpuBadgeButton").Click += (s, e) => ShowText("本机编码环境", encoder.Diagnosis ?? "正在检测编码器，请稍候。");
+            Btn("GpuBadgeButton").Click += (s, e) => ShowHelp(true);
             Btn("NoMatchesReset").Click += (s, e) => ResetFilters();
             Btn("EmptyAddFolder").Click += async (s, e) => {
                 try
@@ -303,7 +271,7 @@ namespace LightPress
             Btn("Rates").Click += async (s, e) => await ReadRates();
             Btn("ScreenPhotos").Click += async (s, e) => await ScreenPictures();
             Btn("PickLarge").Click += (s, e) => SelectLargePhotos();
-            Btn("Report").Click += (s, e) => ShowText("轻压   ·   扫描明细", ScanReport());
+            Btn("Report").Click += (s, e) => ShowScanReport();
             Btn("Reset").Click += (s, e) => ResetFilters();
             foreach (string field in new[] { "PhotoLimit", "VideoLimit" })
             {
@@ -433,6 +401,7 @@ namespace LightPress
             Text("GpuText").Text = available ? (encoder.Cpu ? "CPU 已就绪" : "NVENC 已就绪") : "视频编码不可用";
             Find<System.Windows.Shapes.Ellipse>("GpuDot").SetResourceReference(
                 System.Windows.Shapes.Shape.FillProperty, available ? "SaveDot" : "WarnDot");
+            if (help != null) RefreshDiagnosis(help);
             Btn("GpuBadgeButton").ToolTip = (encoder.Diagnosis ?? "正在检测编码器") + "\n\n点击查看详情";
         }
 

@@ -78,11 +78,18 @@ namespace LightPress
             return Count >= Minimum && bits >= Threshold;
         }
 
+        internal string PixelBand
+        {
+            get
+            {
+                return lower < 1000000 ? "像素数相近" :
+                    string.Format("{0:N0} 万至不足 {1:N0} 万像素", lower / 10000, lower / 5000);
+            }
+        }
+
         internal string Explain(PhotoFacts facts)
         {
-            string band = lower < 1000000 ? "像素数相近" :
-                string.Format("{0:N0} 万至不足 {1:N0} 万像素", lower / 10000, lower / 5000);
-            string text = string.Format("本次扫描已读取的 {0} 中，{1}的有 {2:N0} 张。", facts.Format, band, Count);
+            string text = string.Format("本次扫描已读取的 {0} 中，{1}的有 {2:N0} 张。", facts.Format, PixelBand, Count);
             if (Count < Minimum) return text + "同组不足 " + Minimum + " 张，用绝对值辅助判断，参考线 " + Limit(facts.Format) + " 位/像素。仅供安排试压。";
             text += string.Format(CultureInfo.InvariantCulture,
                 "\n每像素占用为同组中位数的 {0:0.00} 倍。中位数为 {1:0.##} 位/像素，偏大门槛为 {2:0.##} 位/像素。",

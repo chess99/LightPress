@@ -517,4 +517,17 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <!-- Selectable, wrapping text for the information windows. The page owns scrolling. -->
+  <Style x:Key="Readout" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+    <Setter Property="IsReadOnly" Value="True"/>
+    <Setter Property="TextWrapping" Value="Wrap"/>
+    <Setter Property="Height" Value="Auto"/>
+    <Setter Property="Padding" Value="0"/>
+    <Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Background" Value="Transparent"/>
+    <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
+    <Setter Property="FontSize" Value="13"/>
+    <Setter Property="TextBlock.LineHeight" Value="22"/>
+    <Setter Property="VerticalScrollBarVisibility" Value="Disabled"/>
+  </Style>
 </ResourceDictionary>

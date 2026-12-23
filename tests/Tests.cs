@@ -23,6 +23,7 @@ namespace LightPress
                 Directory.SetCurrentDirectory(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..")));
                 new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
                 var win = new MainWindow();
+                TestInformationWindows(win);
                 win.AddRoot(@"C:\", true, "128 GB");
                 win.AddRoot(@"D:\", true, "463 GB");
                 win.SetGpu(true);

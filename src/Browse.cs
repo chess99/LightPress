@@ -311,7 +311,7 @@ namespace LightPress
             add("复制原路径", () => { if (!CopyPath(row.Source)) Notice("剪贴板暂不可用。"); });
             if (row.Backup != null) add("复制备份路径", () => { if (!CopyPath(row.Backup)) Notice("剪贴板暂不可用。"); });
             if (!saving && !scanning) add("排除所在目录", () => ChangeRule(row.Folder, true, true));
-            add("查看详情", () => ShowText(row.Name, row.Details));
+            add("查看详情", () => ShowFileDetails(row));
             if (row.Analysis != null) add("查看分析报告", () => ShowAnalysis(row));
             if (row.Output != null) add("打开压缩文件所在目录", () => OpenPath(row.Output, true));
             if (row.Backup != null) add("定位原件备份", () => OpenPath(row.Backup, true));
