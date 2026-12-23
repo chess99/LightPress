@@ -1,0 +1,38 @@
+<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Padding="24,22,24,18" Background="{DynamicResource CardBg}">
+    <StackPanel>
+      <DockPanel>
+        <Button x:Name="Check" DockPanel.Dock="Right" Content="检查更新" MinWidth="102"/>
+        <Image x:Name="AppIcon" Width="42" Height="42" Margin="0,0,12,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock Text="轻压" FontSize="17" FontWeight="Bold"/>
+          <TextBlock x:Name="Installed" Margin="0,2,0,0" Foreground="{DynamicResource Sub}" FontSize="12"/>
+        </StackPanel>
+      </DockPanel>
+      <StackPanel x:Name="ReleaseInfo" Visibility="Collapsed" Margin="0,22,0,0">
+        <DockPanel>
+          <TextBlock x:Name="Published" DockPanel.Dock="Right" FontSize="12" Foreground="{DynamicResource Sub}" VerticalAlignment="Center"/>
+          <TextBlock x:Name="Available" Foreground="{DynamicResource Accent}" FontSize="15" FontWeight="Bold"/>
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0" MaxHeight="176">
+          <TextBlock x:Name="Notes" TextWrapping="Wrap" LineHeight="22" Margin="0,0,8,0"/>
+        </ScrollViewer>
+      </StackPanel>
+      <ProgressBar x:Name="Transfer" IsIndeterminate="True" Visibility="Collapsed" Height="3" Margin="0,16,0,0"
+                   BorderThickness="0" Background="{DynamicResource SubtleBg}" Foreground="{DynamicResource Accent}"/>
+      <TextBlock x:Name="Status" Visibility="Collapsed" Margin="0,12,0,0" LineHeight="19" FontSize="12"
+                 TextWrapping="Wrap" Foreground="{DynamicResource Sub}"/>
+      <Border Style="{StaticResource Divider}" Margin="0,20,0,13"/>
+      <DockPanel>
+        <TextBlock Text="每 24 小时最多一次" DockPanel.Dock="Right" Foreground="{DynamicResource Sub}" FontSize="12" VerticalAlignment="Center"/>
+        <CheckBox x:Name="AutoCheck" HorizontalAlignment="Left" Padding="8,0,0,0" Content="启动时自动检查更新"/>
+      </DockPanel>
+      <DockPanel LastChildFill="False" Margin="-7,16,0,0">
+        <Button x:Name="Skip" Style="{StaticResource Flat}" Content="跳过此版本" Foreground="{DynamicResource Sub}" Visibility="Collapsed"/>
+        <Button x:Name="Install" DockPanel.Dock="Right" Style="{StaticResource BrandCta}" Content="安装并重启"
+                Visibility="Collapsed" MinWidth="108" Margin="10,0,0,0"/>
+        <Button x:Name="GitHub" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="GitHub 发布页 ↗"/>
+      </DockPanel>
+    </StackPanel>
+</Border>

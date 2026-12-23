@@ -91,9 +91,11 @@ namespace LightPress
         internal Window HelpWindow()
         {
             var topics = (TabControl)ReadPage("Help.xaml");
-            topics.Tag = "轻压   " + Assembly.GetExecutingAssembly().GetName().Version.ToString(2);
+            topics.Tag = "轻压  v" + Updater.Current + "  ›";
             var dialog = InformationWindow("使用说明",
                 "M9 3 Q5 0 0 1 V15 Q5 14 9 17 Q13 14 18 15 V1 Q13 0 9 3 V17", topics);
+            topics.ApplyTemplate();
+            ((Button)topics.Template.FindName("HelpVersion", topics)).Click += (s,e) => ShowUpdates(dialog);
             ((TextBox)topics.FindName("License")).Text = LicenseText();
             RefreshDiagnosis(dialog);
             topics.SelectionChanged += (s,e) => {

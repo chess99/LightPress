@@ -1,0 +1,75 @@
+name: Build and release LightPress
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lightpress-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  LIGHTPRESS_UPDATE_PUBLIC_KEY: ${{ github.repository == 'chess99/LightPress' && vars.LIGHTPRESS_UPDATE_PUBLIC_KEY || '' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build, test and package Windows x64
+        shell: powershell
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            .\scripts\build.ps1 -Test -Package -Tag $env:GITHUB_REF_NAME
+          } else {
+            .\scripts\build.ps1 -Test -Package
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LightPress-windows-x64
+          path: dist/release/
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    needs: build
+    if: github.repository == 'chess99/LightPress' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: LightPress-windows-x64
+          path: dist/release
+      - name: Sign the tested archive
+        if: env.LIGHTPRESS_UPDATE_PUBLIC_KEY != ''
+        shell: powershell
+        env:
+          LIGHTPRESS_UPDATE_PRIVATE_KEY: ${{ secrets.LIGHTPRESS_UPDATE_PRIVATE_KEY }}
+        run: .\scripts\sign-update.ps1
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = $env:GITHUB_REF_NAME
+          $previous = git tag --merged HEAD^ --sort=-version:refname --list 'v*' |
+            Where-Object { $_ -cmatch '^v\d+\.\d+\.\d+$' } | Select-Object -First 1
+          $range = if ($previous) { "$previous..HEAD" } else { 'HEAD' }
+          git log $range --no-merges --max-count=30 --format='- %s' | Set-Content release-notes.md -Encoding utf8
+          $files = @("dist/release/$tag/LightPress-$tag-windows-x64.zip", "dist/release/$tag/LightPress-$tag-windows-x64.zip.sha256")
+          if ($env:LIGHTPRESS_UPDATE_PUBLIC_KEY) { $files += "dist/release/$tag/latest.json" }
+          gh release create $tag @files --verify-tag --title "轻压 $tag" --notes-file release-notes.md

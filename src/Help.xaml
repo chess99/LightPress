@@ -86,7 +86,8 @@
         <Grid.ColumnDefinitions><ColumnDefinition Width="172"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Background="{DynamicResource ElevatedBg}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
           <DockPanel>
-            <TextBlock DockPanel.Dock="Bottom" Text="{TemplateBinding Tag}" FontSize="12" Foreground="{DynamicResource Sub}" Margin="24,12,12,18"/>
+            <Button x:Name="HelpVersion" DockPanel.Dock="Bottom" Content="{TemplateBinding Tag}" Style="{StaticResource Flat}"
+                    FontSize="12" Margin="17,8,12,14" HorizontalAlignment="Left" ToolTip="版本与更新"/>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
               <StackPanel Margin="11,13" IsItemsHost="True" KeyboardNavigation.TabNavigation="Once" KeyboardNavigation.DirectionalNavigation="Cycle"/>
             </ScrollViewer>

@@ -103,9 +103,15 @@
           </StackPanel>
           <Image x:Name="Logo" Width="28" Height="28" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
           <TextBlock Text="轻压" VerticalAlignment="Center" FontWeight="Bold" FontSize="17" Foreground="{DynamicResource Ink}" Margin="9,0,0,0"/>
-          <Border Background="{DynamicResource SubtleBg}" CornerRadius="5" Padding="7,2" Margin="10,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left">
-            <TextBlock Text="本机媒体压缩" FontSize="11" Foreground="{DynamicResource Sub}"/>
-          </Border>
+          <Button x:Name="VersionButton" Style="{StaticResource Flat}" Margin="5,0,0,0" Height="26" Padding="7,0"
+                  HorizontalAlignment="Left" VerticalAlignment="Center" shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                  ToolTip="版本与更新" AutomationProperties.Name="版本与更新">
+            <StackPanel Orientation="Horizontal">
+              <TextBlock x:Name="CurrentVersion" FontSize="12" FontFamily="Segoe UI" Foreground="{DynamicResource Sub}" VerticalAlignment="Center"/>
+              <TextBlock x:Name="UpdateBadge" Visibility="Collapsed" Margin="8,0,0,0" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+              <Path Data="M0 0 L3 3 L0 6" Margin="6,1,0,0" Stroke="{DynamicResource Sub}" StrokeThickness="1.15"/>
+            </StackPanel>
+          </Button>
         </DockPanel>
       </Border>
 

@@ -72,6 +72,7 @@ namespace LightPress
                 Shot(win, "scrollbars", 1430, 884);
                 win.ApplyTheme(false, false);
                 Console.WriteLine("PASS WPF layouts");
+                TestUpdates();
                 RunCore();
                 CheckWindow(Path.GetFullPath("dist/LightPress.exe"));
                 return 0;

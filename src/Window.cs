@@ -18,7 +18,6 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("轻压")]
 [assembly: AssemblyProduct("LightPress")]
-[assembly: AssemblyVersion("1.5.0.0")]
 [assembly: AssemblyCopyright("Copyright © 2026 chess99 and LightPress contributors · MIT")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -126,6 +125,7 @@ namespace LightPress
             Theme.EnsureInitialized();
             var assembly = Assembly.GetExecutingAssembly();
             Window = LoadWindow("Main.xaml");
+            SetupUpdates();
             ApplyTheme(Theme.IsDark, false);
             using (var stream = assembly.GetManifestResourceStream("app.ico"))
             {
@@ -387,6 +387,7 @@ namespace LightPress
                 catch (UnauthorizedAccessException) { }
             }
             Window.Loaded += async (s, e) => await DetectEncoder();
+            Window.ContentRendered += OnFirstRender;
         }
 
         static T Ancestor<T>(DependencyObject node) where T : DependencyObject
