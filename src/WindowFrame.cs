@@ -74,31 +74,56 @@ namespace LightPress
             UserPreferenceChangedEventHandler handler = (s,e) => {
                 if (Window.Dispatcher.HasShutdownStarted) return;
                 Window.Dispatcher.BeginInvoke(new Action(() => {
-                    if (Theme.SystemMode && Window.IsLoaded) ApplyTheme(Theme.SystemDark(), false);
+                    if (Window.IsLoaded) RefreshSystemTheme();
                 }));
             };
             Window.Loaded += (s,e) => {
-                if (Theme.SystemMode) ApplyTheme(Theme.SystemDark(), false);
+                RefreshSystemTheme();
                 SystemEvents.UserPreferenceChanged += handler;
             };
             Window.Closed += (s,e) => SystemEvents.UserPreferenceChanged -= handler;
         }
 
-        void ChooseTheme()
+        void RefreshSystemTheme()
         {
-            var menu = new ContextMenu { PlacementTarget = Btn("ThemeToggle"),
-                Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
-            foreach (string label in new[] { "跟随系统", "浅色", "深色" })
-            {
-                bool selected = Theme.SystemMode ? label == "跟随系统" : label == (Theme.IsDark ? "深色" : "浅色");
-                var item = new MenuItem { Header = (selected ? "✓   " : "     ") + label };
-                item.Click += (s,e) => {
-                    if (label == "跟随系统") { Theme.UseSystem(); ApplyTheme(Theme.SystemDark(), false); }
-                    else ApplyTheme(label == "深色");
+            if (Theme.Brightness == Theme.Mode.System)
+                ApplyAppearance(Theme.Selected, Theme.Mode.System, false);
+        }
+
+        void SetupAppearance()
+        {
+            SyncAppearance();
+            foreach (Theme.Palette palette in Enum.GetValues(typeof(Theme.Palette)))
+                Find<RadioButton>("Palette" + palette).Checked += (s, e) => {
+                    if (Theme.Selected != palette) ApplyAppearance(palette, Theme.Brightness, true);
                 };
-                menu.Items.Add(item);
-            }
-            menu.IsOpen = true;
+            foreach (Theme.Mode mode in Enum.GetValues(typeof(Theme.Mode)))
+                Find<RadioButton>("Mode" + mode).Checked += (s, e) => {
+                    if (Theme.Brightness != mode) ApplyAppearance(Theme.Selected, mode, true);
+                };
+        }
+
+        void SyncAppearance()
+        {
+            var palette = Find<RadioButton>("Palette" + Theme.Selected);
+            var mode = Find<RadioButton>("Mode" + Theme.Brightness);
+            palette.IsChecked = true;
+            mode.IsChecked = true;
+            Find<FrameworkElement>("ThemeToggle").ToolTip = "外观  ·  " + palette.Content + "  ·  " + mode.Content;
+        }
+
+        internal void ApplyTheme(bool dark, bool persist = true)
+        {
+            ApplyAppearance(Theme.Selected, dark ? Theme.Mode.Dark : Theme.Mode.Light, persist);
+        }
+
+        void ApplyAppearance(Theme.Palette palette, Theme.Mode mode, bool persist)
+        {
+            bool saved = Theme.Apply(palette, mode, persist);
+            SyncAppearance();
+            if (help != null) NativeCorners.Apply(help);
+            NativeCorners.Apply(Window);
+            if (!saved) Notice("外观已更改，无法保存到本机。");
         }
     }
 }

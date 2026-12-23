@@ -484,6 +484,7 @@ namespace LightPress
             try
             {
                 TestScopeTree();
+                TestAppearancePreferences();
                 TestMergedWorkspace();
                 TestPreviews();
                 TestVideoPreviews();

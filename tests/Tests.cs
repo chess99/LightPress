@@ -67,6 +67,7 @@ namespace LightPress
                 win.ApplyTheme(true, false);
                 win.Find<DataGrid>("Table").SelectedItem = list[3];
                 Shot(win, "dark", 1270, 805);
+                TestAppearance(win, list);
                 for (int i = 0; i < 10; i++)
                     win.AddRoot(((char)('E' + i)) + @":\", false, "300 GB");
                 Shot(win, "scrollbars", 1430, 884);

@@ -97,14 +97,48 @@
       <Setter Property="TextAlignment" Value="Right"/>
       <Setter Property="Margin" Value="0,0,12,0"/>
     </Style>
+    <Style x:Key="SavedSpace" TargetType="TextBlock" BasedOn="{StaticResource CellNum}">
+      <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
+      <Style.Triggers>
+        <DataTrigger Binding="{Binding Status}" Value="Recommended">
+          <Setter Property="Foreground" Value="{DynamicResource SaveText}"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Saved">
+          <Setter Property="Foreground" Value="{DynamicResource SaveText}"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+        </DataTrigger>
+        <DataTrigger Binding="{Binding Grew}" Value="True">
+          <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
+        </DataTrigger>
+      </Style.Triggers>
+    </Style>
     <Style x:Key="HeaderNum" TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
       <Setter Property="HorizontalContentAlignment" Value="Right"/>
       <Setter Property="Padding" Value="0,0,12,0"/>
     </Style>
+    <BooleanToVisibilityConverter x:Key="IfVisible"/>
+    <Style x:Key="PaletteChoice" TargetType="RadioButton" BasedOn="{StaticResource {x:Type RadioButton}}">
+      <Setter Property="Height" Value="31"/>
+      <Setter Property="ContentTemplate">
+        <Setter.Value>
+          <DataTemplate>
+            <StackPanel Orientation="Horizontal">
+              <Grid Width="14" Height="14" Margin="0,0,6,0">
+                <Ellipse Fill="{Binding Tag,RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
+                <Path Data="M0,3 L2.5,5.5 L7.5,0" StrokeThickness="1.55" Stroke="{DynamicResource BrandInk}"
+                      Visibility="{Binding IsChecked,RelativeSource={RelativeSource AncestorType=RadioButton},Converter={StaticResource IfVisible}}"/>
+              </Grid>
+              <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+            </StackPanel>
+          </DataTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
   </Window.Resources>
   <Border x:Name="Root" Background="{DynamicResource CanvasBg}">
     <Grid>
-      <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition/></Grid.RowDefinitions>
+      <Grid.RowDefinitions><RowDefinition Height="50"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
 
       <!-- Top Studio Header -->
       <Border Background="{DynamicResource HeaderBg}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Line}">
@@ -117,9 +151,32 @@
                 <TextBlock Text="检测编码器" x:Name="GpuText" Foreground="{DynamicResource Sub}" FontSize="12" VerticalAlignment="Center" Margin="7,0,0,0"/>
               </StackPanel>
             </Button>
-            <Button x:Name="ThemeToggle" Style="{StaticResource Caption}" Width="34" Height="32" ToolTip="切换浅色 / 深色主题" AutomationProperties.Name="切换主题">
-              <Path x:Name="ThemeIcon" Data="M 10.5 1.5 A 6.5 6.5 0 1 0 14.5 12 A 5.2 5.2 0 1 1 10.5 1.5 Z" StrokeThickness="1.45"/>
-            </Button>
+            <ToggleButton x:Name="ThemeToggle" AutomationProperties.Name="外观" Height="31" Margin="0,0,4,0"
+                          Cursor="Hand" Foreground="{DynamicResource Sub}" FontSize="12.5">
+              <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                  <Border x:Name="Box" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="6" Padding="9,0">
+                    <StackPanel Orientation="Horizontal">
+                      <Path Data="M9.4 14.4 A6.5 6.5 0 1 1 14.5 7 Q14.7 10 11.2 9.8 Q8.3 9.2 9.5 11.8 Q10.4 13.7 9.4 14.4 Z M4.7 8.5 h.4 M5.8 5.3 h.4 M9.3 4.6 h.4 M11.6 6.8 h.4" StrokeThickness="1.3"/>
+                      <TextBlock Text="外观" VerticalAlignment="Center" Margin="6,0,8,0"/>
+                      <Path x:Name="Arrow" Data="M0 0 L3.5 3.5 L7 0" StrokeThickness="1.3"/>
+                    </StackPanel>
+                  </Border>
+                  <ControlTemplate.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                      <Setter TargetName="Box" Property="Background" Value="{DynamicResource SubtleBg}"/>
+                      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+                    </Trigger>
+                    <Trigger Property="IsChecked" Value="True">
+                      <Setter TargetName="Box" Property="Background" Value="{DynamicResource AccentSoft}"/>
+                      <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource AccentBorder}"/>
+                      <Setter TargetName="Arrow" Property="Data" Value="M0 3.5 L3.5 0 L7 3.5"/>
+                      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
+                    </Trigger>
+                  </ControlTemplate.Triggers>
+                </ControlTemplate>
+              </ToggleButton.Template>
+            </ToggleButton>
             <Button x:Name="Help" Style="{StaticResource Caption}" Width="34" Height="32" ToolTip="使用说明" AutomationProperties.Name="使用说明">
               <Path Data="M 8 0 A 8 8 0 1 0 8.01 0 M 5.8 5.4 A 2.3 2.3 0 1 1 9.5 7.4 Q 8 8.2 8 9.6 M 8 12 V 12.2" StrokeThickness="1.4"/>
             </Button>
@@ -142,8 +199,32 @@
         </DockPanel>
       </Border>
 
+      <Border x:Name="AppearanceBar" Grid.Row="1" Background="{DynamicResource CardBg}" Padding="18,10"
+              BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Line}"
+              Visibility="{Binding IsChecked,ElementName=ThemeToggle,Converter={StaticResource IfVisible}}">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+          <TextBlock Text="配色" FontSize="12.5" Foreground="{DynamicResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+          <Border Background="{DynamicResource SubtleBg}" Padding="3" CornerRadius="9">
+            <UniformGrid Rows="1" KeyboardNavigation.DirectionalNavigation="Cycle" AutomationProperties.Name="配色">
+              <RadioButton x:Name="PaletteAqua" GroupName="Palette" Style="{StaticResource PaletteChoice}" Content="蓝青" Tag="{DynamicResource SwatchAqua}"/>
+              <RadioButton x:Name="PaletteBlue" GroupName="Palette" Style="{StaticResource PaletteChoice}" Content="经典蓝" Tag="{DynamicResource SwatchBlue}"/>
+              <RadioButton x:Name="PaletteGraphite" GroupName="Palette" Style="{StaticResource PaletteChoice}" Content="石墨灰" Tag="{DynamicResource SwatchGraphite}"/>
+            </UniformGrid>
+          </Border>
+          <Border Background="{DynamicResource Line}" Width="1" Height="24" Margin="26,0"/>
+          <TextBlock Text="明暗" FontSize="12.5" Foreground="{DynamicResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+          <Border Background="{DynamicResource SubtleBg}" Padding="3" CornerRadius="9">
+            <UniformGrid Rows="1" Height="31" KeyboardNavigation.DirectionalNavigation="Cycle" AutomationProperties.Name="明暗">
+              <RadioButton x:Name="ModeSystem" GroupName="Brightness" Content="跟随系统"/>
+              <RadioButton x:Name="ModeLight" GroupName="Brightness" Content="浅色"/>
+              <RadioButton x:Name="ModeDark" GroupName="Brightness" Content="深色"/>
+            </UniformGrid>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <!-- Workspace -->
-      <Grid x:Name="Workspace" Grid.Row="1" Margin="14,12,14,14">
+      <Grid x:Name="Workspace" Grid.Row="2" Margin="14,12,14,14">
         <Grid.ColumnDefinitions><ColumnDefinition Width="280" MinWidth="264" MaxWidth="505"/><ColumnDefinition Width="12"/><ColumnDefinition MinWidth="615"/></Grid.ColumnDefinitions>
 
         <!-- Left Control Sidebar -->
@@ -451,9 +532,9 @@
                       </StackPanel>
                       <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Priority}" Value="1"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Sub}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Priority}" Value="2"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource Accent}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Priority}" Value="3"><Setter TargetName="Dot" Property="Fill" Value="#F48928"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Priority}" Value="4"><Setter TargetName="Dot" Property="Fill" Value="#E54852"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="2"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource PriorityMid}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="3"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource PriorityHigh}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="4"><Setter TargetName="Dot" Property="Fill" Value="{DynamicResource PriorityTop}"/></DataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
@@ -513,7 +594,7 @@
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="压缩后" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding NewSize}" SortMemberPath="After" Width="78" MinWidth="68" ElementStyle="{StaticResource CellNum}"/>
                 <DataGridTextColumn SortMemberPath="SavedBytes" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding SpaceSaved}"
-                                    ElementStyle="{StaticResource CellNum}" Width="92" MinWidth="84" Visibility="Collapsed">
+                                    ElementStyle="{StaticResource SavedSpace}" Width="92" MinWidth="84" Visibility="Collapsed">
                   <DataGridTextColumn.Header>
                     <TextBlock Text="可省空间" ToolTip="原件与压缩结果的大小差额，≈ 表示抽样估算"/>
                   </DataGridTextColumn.Header>
@@ -526,16 +607,6 @@
                                    Foreground="{DynamicResource Sub}" Typography.NumeralAlignment="Tabular" x:Name="Delta"/>
                       </Border>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Status}" Value="Recommended">
-                          <Setter TargetName="DeltaPill" Property="Background" Value="{DynamicResource SaveBg}"/>
-                          <Setter TargetName="Delta" Property="Foreground" Value="{DynamicResource SaveText}"/>
-                          <Setter TargetName="Delta" Property="FontWeight" Value="Bold"/>
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Saved">
-                          <Setter TargetName="DeltaPill" Property="Background" Value="{DynamicResource SaveBg}"/>
-                          <Setter TargetName="Delta" Property="Foreground" Value="{DynamicResource SaveText}"/>
-                          <Setter TargetName="Delta" Property="FontWeight" Value="Bold"/>
-                        </DataTrigger>
                         <DataTrigger Binding="{Binding Grew}" Value="True">
                           <Setter TargetName="DeltaPill" Property="Background" Value="{DynamicResource WarnBg}"/>
                           <Setter TargetName="Delta" Property="Foreground" Value="{DynamicResource WarnText}"/>
@@ -555,12 +626,10 @@
                         <DataTrigger Binding="{Binding Status}" Value="Recommended">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource SaveDot}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
-                          <Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource SaveText}"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding Status}" Value="Saved">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource SaveDot}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
-                          <Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource SaveText}"/>
                           <Setter TargetName="StatusLabel" Property="FontWeight" Value="SemiBold"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding Status}" Value="Working">
@@ -737,7 +806,7 @@
         </Border>
       </Grid>
 
-      <Grid x:Name="OptionsLayer" Grid.Row="1" Background="#6209101B" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
+      <Grid x:Name="OptionsLayer" Grid.Row="2" Background="#6209101B" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
         <Border x:Name="Advanced" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
                 Margin="14" Width="530" MaxHeight="620" VerticalAlignment="Center" CornerRadius="14" Padding="22,16,22,18" Visibility="Collapsed">
           <Grid>
@@ -918,7 +987,7 @@
       </Grid>
 
       <!-- Drag-and-Drop Overlay (Hit-test invisible to prevent flicker) -->
-      <Border x:Name="DropOverlay" Grid.RowSpan="2" Visibility="Collapsed" IsHitTestVisible="False"
+      <Border x:Name="DropOverlay" Grid.RowSpan="3" Visibility="Collapsed" IsHitTestVisible="False"
               Background="{DynamicResource DropOverlayBg}" Margin="14" CornerRadius="14"
               BorderBrush="{DynamicResource Accent}" BorderThickness="2">
         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">

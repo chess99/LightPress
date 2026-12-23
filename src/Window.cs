@@ -105,28 +105,13 @@ namespace LightPress
             dialog.ShowDialog();
         }
 
-        internal void ApplyTheme(bool dark, bool persist = true)
-        {
-            Theme.Apply(dark, persist);
-            if (help != null) NativeCorners.Apply(help);
-            NativeCorners.Apply(Window);
-            var icon = Find<System.Windows.Shapes.Path>("ThemeIcon");
-            if (icon != null)
-            {
-                icon.Data = Geometry.Parse(dark
-                    ? "M 8 3 A 5 5 0 1 0 8.01 3 M 8 0 V 1.6 M 8 14.4 V 16 M 0 8 H 1.6 M 14.4 8 H 16 M 2.3 2.3 L 3.4 3.4 M 12.6 12.6 L 13.7 13.7 M 2.3 13.7 L 3.4 12.6 M 12.6 3.4 L 13.7 2.3"
-                    : "M 10.5 1.5 A 6.5 6.5 0 1 0 14.5 12 A 5.2 5.2 0 1 1 10.5 1.5 Z");
-            }
-            Btn("ThemeToggle").ToolTip = "外观  ·  " + (Theme.SystemMode ? "跟随系统" : dark ? "深色" : "浅色");
-        }
-
         internal MainWindow()
         {
             Theme.EnsureInitialized();
             var assembly = Assembly.GetExecutingAssembly();
             Window = LoadWindow("Main.xaml");
             SetupUpdates();
-            ApplyTheme(Theme.IsDark, false);
+            SetupAppearance();
             using (var stream = assembly.GetManifestResourceStream("app.ico"))
             {
                 var icon = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
@@ -192,7 +177,6 @@ namespace LightPress
             Btn("ClearSelection").Click += (s,e) => ClearSelection();
             Btn("Help").Click += (s, e) => ShowHelp();
             Window.CommandBindings.Add(new CommandBinding(ApplicationCommands.Help, (s, e) => ShowHelp()));
-            Btn("ThemeToggle").Click += (s, e) => ChooseTheme();
             Btn("Columns").Click += (s, e) => ColumnMenu();
             Btn("GpuBadgeButton").Click += (s, e) => ShowHelp(true);
             Btn("NoMatchesReset").Click += (s, e) => ResetFilters();
@@ -206,6 +190,14 @@ namespace LightPress
             };
             Window.PreviewKeyDown += async (s, e) => {
                 if (OptionsOpen) { if (e.Key == Key.Escape) { ToggleOptions(); e.Handled = true; } return; }
+                if (e.Key == Key.Escape && On("ThemeToggle"))
+                {
+                    var toggle = Find<ToggleButton>("ThemeToggle");
+                    toggle.IsChecked = false;
+                    toggle.Focus();
+                    e.Handled = true;
+                    return;
+                }
                 if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && search.IsVisible && search.IsEnabled)
                 {
                     search.Focus();
