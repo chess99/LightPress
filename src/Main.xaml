@@ -377,10 +377,13 @@
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="原大小" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding Size}" SortMemberPath="Bytes" Width="74" MinWidth="66" ElementStyle="{StaticResource CellNum}"/>
-                <DataGridTemplateColumn Header="优先级" SortMemberPath="Priority" Width="70" MinWidth="60">
+                <DataGridTemplateColumn SortMemberPath="Priority" Width="70" MinWidth="68">
+                  <DataGridTemplateColumn.Header>
+                    <TextBlock Text="优先级" Margin="10,0,0,0"/>
+                  </DataGridTemplateColumn.Header>
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <StackPanel Orientation="Horizontal" ToolTip="{Binding PriorityTip}">
+                      <StackPanel Orientation="Horizontal" Margin="10,0,0,0" ToolTip="{Binding PriorityTip}">
                         <Ellipse Name="Dot" Width="7" Height="7" Fill="{DynamicResource Muted}" Margin="0,0,5,0"/>
                         <TextBlock Text="{Binding PriorityText}" FontSize="12"/>
                       </StackPanel>
