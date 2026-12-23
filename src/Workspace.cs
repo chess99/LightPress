@@ -60,9 +60,10 @@ namespace LightPress
             if (probing) return;
             probing = true;
             Btn("Apply").IsEnabled = false;
+            if (view != null) PaintSelection();
             Text("GpuText").Text = "检测编码器";
             try { SetGpu(await Task.Run(() => encoder.Detect())); }
-            finally { probing = false; Btn("Apply").IsEnabled = true; }
+            finally { probing = false; Btn("Apply").IsEnabled = true; if (view != null && !scanning) PaintSelection(); }
         }
 
         void LoadOptions(int quality, string codec, int cq, int preset)
@@ -78,6 +79,7 @@ namespace LightPress
         {
             foreach (string field in new[] { "Quality", "Cq", "Preset" })
                 Text(field + "Number").Text = (field == "Preset" ? "P" : "") + Find<Slider>(field + "Input").Value;
+            if (On("OutPNG") || On("OutTIF")) Text("QualityNumber").Text = "无损";
         }
 
         void ToggleOptions(bool video = false)
@@ -87,8 +89,7 @@ namespace LightPress
             Show("OptionsLayer", open);
             SetEnabled("Workspace", !open);
             Show("Advanced", open);
-            if (!open) Btn("Options").Focus();
-            if (!open) return;
+            if (!open) { Btn("Options").Focus(); return; }
             ShowPolicy(policy);
             SetLimits(outputFormat, photoEdge, encoder.Cpu, encoder.FrameLimit, encoder.HeightLimit);
             LoadOptions(Quality, encoder.Codec, encoder.Cq, encoder.Preset);
@@ -166,6 +167,12 @@ namespace LightPress
         void SetupWorkspace()
         {
             FollowSystem();
+            foreach (var name in new[] { "OutJPG", "OutPNG", "OutTIF", "OutWEBP", "OutOriginal" })
+                Find<RadioButton>(name).Checked += (s,e) => {
+                    bool quality = !On("OutPNG") && !On("OutTIF");
+                    SetEnabled("QualityInput", quality);
+                    Text("QualityNumber").Text = quality ? Find<Slider>("QualityInput").Value.ToString() : "无损";
+                };
             Btn("CancelOptions").Click += (s,e) => ToggleOptions();
             Btn("PictureToggle").Click += (s,e) => ExpandVideo(false);
             Text("OptionsTitle").MouseLeftButtonUp += (s, e) => ToggleOptions();

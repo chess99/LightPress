@@ -81,16 +81,41 @@ namespace LightPress
                 children.Children.Add(status);
                 try
                 {
-                    var paths = await Task.Run(() => Directory.EnumerateDirectories(MediaPaths.ForIO(path))
-                        .Where(p => (File.GetAttributes(p) & (FileAttributes.ReparsePoint | FileAttributes.System)) == 0)
-                        .Select(MediaPaths.Plain).OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase).ToArray());
-                    if (!host.Children.Contains(group) || !roots.ContainsKey(path)) { children.Children.Clear(); return; }
-                    foreach (string child in paths)
-                        AddBranch(children, child, false, null, false, false);
+                    var paths = await Task.Run(() => new DirectoryInfo(MediaPaths.Extended(path)).EnumerateDirectories()
+                        .Where(p => (p.Attributes & Scanner.Unsafe) == 0)
+                        .Select(p => MediaPaths.Plain(p.FullName)).OrderBy(p => p, StringComparer.CurrentCultureIgnoreCase).ToArray());
+                    CheckBox current;
+                    if (!host.Children.Contains(group) || !roots.TryGetValue(path, out current) || current != check) return;
+                    // A network share can have thousands of children. Keep the UI
+                    // work per expansion bounded; scanning still visits the full tree.
+                    int next = 0;
+                    var more = new Button { Style = (Style)Window.FindResource("Flat"), Content = "显示更多目录" };
+                    Action append = () => {
+                        children.Children.Remove(more);
+                        int limit = Math.Min(paths.Length, next + 64);
+                        while (next < limit) AddBranch(children, paths[next++], false, null, false, false);
+                        if (next < paths.Length)
+                        {
+                            more.Content = "显示更多目录  ·  余 " + (paths.Length - next).ToString("N0");
+                            children.Children.Add(more);
+                        }
+                    };
+                    more.Click += (sender, args) => append();
+                    append();
                     if (children.Children.Count > 1) children.Children.Remove(status);
                     else status.Text = "没有其他可选子目录";
                 }
-                catch (Exception ex) { status.Text = ex.Message; }
+                catch (Exception ex)
+                {
+                    status.Text = ex.Message;
+                    var retry = new Button { Style = (Style)Window.FindResource("Flat"), Content = "重新读取" };
+                    retry.Click += (sender, args) => {
+                        children.Children.Clear();
+                        children.Visibility = Visibility.Collapsed;
+                        toggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    };
+                    children.Children.Add(retry);
+                }
             };
         }
 

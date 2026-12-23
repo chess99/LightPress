@@ -97,6 +97,7 @@ namespace LightPress
             SetArrows();
             bool any = rows.Count > 0;
             Show("SearchPanel", any);
+            Show("Columns", any);
             Show("ThumbMode", any);
             Show("LocalTag", !any);
             Show("FilterBar", any);
@@ -203,7 +204,7 @@ namespace LightPress
             Show("Stop", false);
             Activity(message);
             if (skipRefresh || (filter <= 2 && order != "ReviewOrder" && order != "After" &&
-                order != "Ratio" && order != "Status")) Totals();
+                order != "Ratio" && order != "Status" && order != "Priority" && order != "PixelCount")) Totals();
             else Refresh(true);
             CloseWhenIdle();
         }
@@ -265,6 +266,7 @@ namespace LightPress
             Show("EmptyOnboarding", false);
             Show("FilterBar", false);
             Show("SearchPanel", false);
+            Show("Columns", false);
             Show("ThumbMode", false);
             Show("Rates", false);
             Show("ScreenPhotos", false);
@@ -315,7 +317,7 @@ namespace LightPress
 
         internal async Task Inspect()
         {
-            if (Busy || view == null || projecting) return;
+            if (Busy || view == null || projecting || searchTimer.IsEnabled) return;
             var items = CheckedVisible();
             if (items.Count == 0) return;
             var token = Begin("正在抽样…", false);
@@ -427,7 +429,7 @@ namespace LightPress
 
         internal async Task Process(bool trial)
         {
-            if (Busy) return;
+            if (Busy || view == null || projecting || searchTimer.IsEnabled) return;
             var items = CheckedVisible();
             if (items.Count == 0) return;
             bool replace = On("Overwrite");

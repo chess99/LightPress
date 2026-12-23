@@ -63,11 +63,24 @@ namespace LightPress
         public bool Video { get; private set; }
         public long Bytes { get; private set; }
         public DateTime ModifiedUtc { get; private set; }
-        public string FileFormat { get { return Path.GetExtension(Source).TrimStart('.').ToUpperInvariant(); } }
-        int Width { get { return Picture != null ? Picture.Width : Facts != null ? Facts.Width : 0; } }
-        int Height { get { return Picture != null ? Picture.Height : Facts != null ? Facts.Height : 0; } }
-        public long PixelCount { get { return (long)Width * Height; } }
-        public string Resolution { get { return PixelCount == 0 ? "—" : Width + "×" + Height; } }
+        public string FileFormat { get; private set; }
+        public long PixelCount
+        {
+            get
+            {
+                var picture = Picture;
+                var facts = Facts;
+                return picture != null ? picture.Pixels : facts == null ? 0 : (long)facts.Width * facts.Height;
+            }
+        }
+        public string Resolution
+        {
+            get
+            {
+                if (Picture != null) return Picture.Width + "×" + Picture.Height;
+                return Facts == null ? "—" : Facts.Width + "×" + Facts.Height;
+            }
+        }
 
         // A measured or sampled saving supersedes weaker screening signals.
         public int Priority
@@ -169,14 +182,17 @@ namespace LightPress
         public string Output { get; private set; }
         public string Backup { get; private set; }
         public bool CanSelect { get { return Status != State.Saved; } }
-        public double Ratio { get { return After > 0 ? 1.0 - (double)After / Bytes : -999; } }
+        public double Ratio { get { return After > 0 ? (double)(Bytes - After) / Bytes : -999; } }
         public string NewSize { get { return After <= 0 ? "—" : (Estimated ? "≈ " : "") + Display.Size(After); } }
+        public bool Grew { get { return After > Bytes; } }
         public string Reduction
         {
             get
             {
                 if (After <= 0) return "—";
-                if (After >= Bytes) return "无节省";
+                if (Grew) return -Ratio < 0.01 ? "微增" : "+" + (-Ratio).ToString("0%", CultureInfo.InvariantCulture);
+                if (After == Bytes) return "持平";
+                if (Ratio >= .995) return ">99%";
                 if (Ratio < 0.01) return "< 1%";
                 if (Ratio < 0.05) return (Math.Floor(Ratio * 1000) / 10).ToString("0.#", CultureInfo.InvariantCulture) + "%";
                 return Ratio.ToString("0%", CultureInfo.InvariantCulture);
@@ -215,6 +231,7 @@ namespace LightPress
         internal Media(string path, bool video, long length, DateTime modifiedUtc)
         {
             Source = path;
+            FileFormat = Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
             Name = Path.GetFileName(path);
             Folder = Path.GetDirectoryName(path);
             Video = video;

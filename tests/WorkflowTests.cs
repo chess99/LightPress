@@ -236,6 +236,16 @@ namespace LightPress
             var child = (DockPanel)expanded.Children.OfType<StackPanel>().Single().Children[0];
             child.Children.OfType<CheckBox>().Single().IsChecked = true;
             Expect(header.Children.OfType<CheckBox>().Single().IsChecked == false, "tree child narrows whole drive");
+            var wide = Directory.CreateDirectory(Path.Combine(work, "wide-tree")).FullName;
+            for (int i = 0; i < 77; i++) Directory.CreateDirectory(Path.Combine(wide, "album-" + i));
+            window.AddRoot(wide, false, "1 GB");
+            var book = (StackPanel)window.Find<StackPanel>("Roots").Children[1];
+            ((DockPanel)book.Children[0]).Children.OfType<Button>().Single().RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            var page = (StackPanel)book.Children[1];
+            for (int i = 0; i < 100 && !page.Children.OfType<StackPanel>().Any(); i++) Wait(Task.Delay(20));
+            Expect(page.Children.OfType<StackPanel>().Count() == 64, "wide folder tree batches visual rows");
+            page.Children.OfType<Button>().Single().RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            Expect(page.Children.OfType<StackPanel>().Count() == 77, "additional directory page keeps all children accessible");
             var row = Item(image);
             window.SetResults(new List<Media> { row });
             var table = window.Find<DataGrid>("Table");
@@ -471,6 +481,7 @@ namespace LightPress
             Directory.CreateDirectory(work);
             try
             {
+                TestMergedWorkspace();
                 TestPreviews();
                 TestExclusions();
                 TestInteractiveWorkflow();

@@ -104,7 +104,8 @@ namespace LightPress
             }
             catch (AggregateException ae)
             {
-                Diagnosis = "硬件编码测试未通过。请检查 NVIDIA 显卡和驱动。\n" + ae.GetBaseException().Message;
+                Diagnosis = (Cpu ? "CPU 编码测试未通过，请检查 FFmpeg 是否包含所选编码器。" :
+                    "硬件编码测试未通过，请检查 NVIDIA 显卡和驱动。") + "\n" + ae.GetBaseException().Message;
             }
             catch (Exception e)
             {
@@ -577,6 +578,12 @@ namespace LightPress
                            Math.Max(2, (int)Math.Round(height * factor / 2) * 2) };
         }
 
+        internal bool ChangesVideo(VideoFacts facts)
+        {
+            var size = Fit(facts.Width, facts.Height, HeightLimit);
+            return size[0] != facts.Width || size[1] != facts.Height || (FrameLimit > 0 && facts.Fps > FrameLimit);
+        }
+
         internal sealed class VideoPlan
         {
             internal Info Original;
@@ -672,7 +679,7 @@ namespace LightPress
         {
             if (plan.Sampled) return;
             // A larger file is always discarded by Processor, so don't decode it again.
-            if (!trial && outputBytes >= plan.OriginalBytes && HeightLimit == 0 && FrameLimit == 0) return;
+            if (!trial && outputBytes >= plan.OriginalBytes && !ChangesVideo(plan.Facts)) return;
             var size = Fit(plan.Facts.Width, plan.Facts.Height, HeightLimit);
             bool reduce = FrameLimit > 0 && plan.Facts.Fps > FrameLimit;
             var video = plan.Original.Video;

@@ -116,7 +116,7 @@ namespace LightPress
             token.ThrowIfCancellationRequested();
             CheckSource(item);
             if (encoder == null || !encoder.Available)
-                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 所选编码器。");
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和所选编码器。");
 
             string ext = VideoEncoder.Extension(item.Source);
             string sourcePath = MediaPaths.ForIO(item.Source);
@@ -195,7 +195,7 @@ namespace LightPress
                     return new Result(recommended ? State.Recommended : State.LittleGain, text, stage.Length)
                         { Estimated = stage.Plan.Sampled, Facts = stage.Plan.Facts };
                 }
-                if (stage.Length >= stage.Item.Bytes && (Replace || (encoder.HeightLimit == 0 && encoder.FrameLimit == 0)))
+                if (stage.Length >= stage.Item.Bytes && (Replace || !encoder.ChangesVideo(stage.Plan.Facts)))
                     return new Result(State.Skipped, "压缩后没有变小，未保存。", stage.Length) { Facts = stage.Plan.Facts };
                 File.SetLastWriteTimeUtc(stage.Temp, stage.Item.ModifiedUtc);
                 if (stage.SourceLock != null) { stage.SourceLock.Dispose(); stage.SourceLock = null; }
@@ -249,7 +249,7 @@ namespace LightPress
             token.ThrowIfCancellationRequested();
             CheckSource(item);
             if (item.Video && (encoder == null || !encoder.Available))
-                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 所选编码器。");
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和所选编码器。");
             string ext = item.Video ? VideoEncoder.Extension(item.Source) : PictureOutput.Extension(item, Format, token);
             string sourcePath = MediaPaths.ForIO(item.Source);
             string folder = MediaPaths.ForIO(Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies));
@@ -339,10 +339,15 @@ namespace LightPress
                             return new Result(recommended ? State.Recommended : State.LittleGain, text + note, length)
                                 { Estimated = sampled, Facts = facts };
                         }
-                        bool conversion = item.Video ? encoder.HeightLimit > 0 || encoder.FrameLimit > 0 :
-                            LongEdge > 0 || (Policy != null && !Policy.Same(ImagePolicy.Defaults())) ||
+                        bool conversion = item.Video ? encoder.ChangesVideo(facts) :
+                            (Policy != null && !Policy.Same(ImagePolicy.Defaults())) ||
                             (Format != "JPG" && Format != "Original" &&
                                 !String.Equals(ext, Path.GetExtension(item.Source), StringComparison.OrdinalIgnoreCase));
+                        if (!Replace && !item.Video && length >= item.Bytes && !conversion && LongEdge > 0)
+                        {
+                            var dimensions = item.Picture ?? PhotoFacts.Read(item, token);
+                            conversion = LongEdge < Math.Max(dimensions.Width, dimensions.Height);
+                        }
                         if (length >= item.Bytes && (Replace || !conversion)) return new Result(State.Skipped, "压缩后没有变小，未保存。", length) { Facts = facts };
                         if (item.Video || Policy == null || Policy.Dates)
                         {

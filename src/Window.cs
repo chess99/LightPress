@@ -158,6 +158,11 @@ namespace LightPress
             }
 
             table = Find<DataGrid>("Table");
+            var workspace = Find<Grid>("Workspace");
+            workspace.SizeChanged += (s,e) => {
+                if (e.WidthChanged)
+                    workspace.ColumnDefinitions[0].MaxWidth = Math.Max(264, Math.Min(505, workspace.ActualWidth - 627));
+            };
             table.Tag = true;
             table.Resources["ThumbVisibility"] = Visibility.Visible;
             Btn("ThumbMode").Click += (s,e) => {
@@ -169,7 +174,8 @@ namespace LightPress
             };
             table.SizeChanged += (s,e) => {
                 if (!e.WidthChanged || view == null || scanning) return;
-                Find<Grid>("SearchPanel").Width = table.ActualWidth < 720 ? 135 : 166;
+                Find<Grid>("SearchPanel").Width = table.ActualWidth < 720 ? 128 : 166;
+                LayoutResults();
                 PaintSelection();
             };
             selectionChanged = Changed;
@@ -186,6 +192,9 @@ namespace LightPress
                 NativeCorners.Apply(Window);
             };
             Window.SourceInitialized += (s,e) => NativeCorners.Apply(Window);
+            Window.SizeChanged += (s,e) => {
+                if (Window.WindowState == WindowState.Maximized) NativeCorners.Apply(Window);
+            };
             Window.Closing += OnClosing;
             Window.Closed += (s, e) => {
                 CancelProjection();
@@ -209,11 +218,12 @@ namespace LightPress
                 "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组不足 5 张时只参考格式对应的位/像素门槛。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
                 "冗余分析\n勾选文件后只读抽样。点击分析结果查看缩放对比、JPEG 量化或规律重帧线索。「待复核」用于挑选试压对象，不能据此确定原始规格。\n\n" +
-                "批量处理\n类型与处理状态可组合筛选。分析、试压与压缩只作用于当前列表中已勾选的文件。选中行后可右键批量勾选。试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
+                "批量处理\n类型与状态可组合筛选。Shift 连选或 Ctrl 多选后右键批量勾选。分析、试压与压缩只处理当前列表中已勾选的文件。超过 30 秒的视频试压时取三段各 4 秒估算，≈ 表示估算值。\n\n" +
                 "保存\n更多设置可调整格式、尺寸、帧率及编码器。默认保留尺寸和帧率。格式转换或缩放后的副本可能更大。图片可能丢失元数据，覆盖只替换通过校验且更小的结果。\n\n" +
                 "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
                 "本机编码环境\n" + (encoder.Diagnosis ?? "正在检测编码器") + "\n\n" + LicenseText());
             Btn("ThemeToggle").Click += (s, e) => ChooseTheme();
+            Btn("Columns").Click += (s, e) => ColumnMenu();
             Btn("GpuBadgeButton").Click += (s, e) => ShowText("本机编码环境", encoder.Diagnosis ?? "正在检测编码器，请稍候。");
             Btn("NoMatchesReset").Click += (s, e) => ResetFilters();
             Btn("EmptyAddFolder").Click += async (s, e) => {
@@ -350,6 +360,7 @@ namespace LightPress
                 Show("ClearQuery", search.Text.Length != 0);
                 searchTimer.Stop();
                 searchTimer.Start();
+                if (view != null && !updating) PaintSelection();
             };
             searchTimer.Tick += (s, e) => { searchTimer.Stop(); query = search.Text.Trim(); ClearPreview(); Refresh(); };
             table.PreviewKeyDown += (s,e) => {

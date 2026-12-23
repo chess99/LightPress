@@ -101,6 +101,7 @@ namespace LightPress
             }
             finally { updating = false; }
             if (previewRow != null && previewRow.Excluded) ClosePreview();
+            ClearPreview();
             Refresh(true);
             if (recalc && (photoRead == null || photoRead.Grouping))
                 GroupsReady = RebuildGroupsAfterExclusion();
@@ -126,7 +127,7 @@ namespace LightPress
                 await Regroup();
                 if (!scanning)
                 {
-                    if (order == "DensityRatio") Refresh(true);
+                    if (order == "DensityRatio" || order == "Priority") Refresh(true);
                     else Totals();
                 }
             }

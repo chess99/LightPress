@@ -144,8 +144,11 @@ namespace LightPress
                 string path = Path.Combine(work, "9600万像素.jpg");
                 RunFFmpeg("-f lavfi -i color=c=gray:size=12000x8000:rate=1 -frames:v 1 -threads 1 -q:v 4 \"" + path + "\"");
                 var result = Inspection.Run(Item(path), tools, None);
-                Expect(result.Failure == null && !result.Review && result.PhotoInfo.Contains("96 MP") &&
-                    result.Report.Contains("仅支持分析"), "96 MP JPEG in analysis-only mode");
+                Expect(result.Failure == null && !result.Review && result.PhotoInfo.Contains("96 MP"),
+                    "96 MP JPEG detail inspection");
+                var trial = new Processor(90, false, true, null).Process(Item(path), None);
+                Expect(trial.Length > 0 && trial.Status != State.Error && !Directory.Exists(Path.Combine(work, Scanner.Copies)),
+                    "96 MP JPEG can be trial encoded without a copy");
             }
         }
     }

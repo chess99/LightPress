@@ -440,7 +440,8 @@ namespace LightPress
                     if (!Busy) Activity(error == null ? message : "读取中断：" + error);
                     if (missing == null && !Busy && !stopped && error == null && interaction == job.Interaction && !projecting)
                         SortMetadata(video);
-                    else if (video ? order == "BitsPerSecond" : order == "DensityRatio" || order == "PixelBits")
+                    else if (order == "PixelCount" || order == "Priority" ||
+                        (video ? order == "BitsPerSecond" : order == "DensityRatio" || order == "PixelBits"))
                         Refresh(true);
                     else Totals();
                 }

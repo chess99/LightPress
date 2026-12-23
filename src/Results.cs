@@ -16,7 +16,7 @@ namespace LightPress
         // when the set of visible rows changes or a batch updates their states.
         sealed class Counts
         {
-            public int selected, visible, available, tested, good, done;
+            public int selected, hidden, available, tested, good, done;
             public int allReview, allGood, allDone;
             public int videos, selectedVideos, withRate, photos, selectedPhotos, withPhoto, largePhotos;
             public int flagged, sizeMatches;
@@ -25,17 +25,16 @@ namespace LightPress
 
             public void Select(Media row)
             {
-                if (!row.InView) return;
                 int delta = row.Chosen ? 1 : -1;
+                if (!row.InView) { hidden += delta; return; }
                 selected += delta;
                 bytes += delta * row.Bytes;
                 if (row.Status == State.Recommended || row.Status == State.LittleGain)
                 {
                     tested += delta;
                     testedBytes += delta * row.Bytes;
-                    saved += delta * Math.Max(row.Bytes - row.After, 0);
+                    saved += delta * (row.Bytes - row.After);
                 }
-                visible += delta;
                 if (row.Video) selectedVideos += delta;
                 else selectedPhotos += delta;
             }
@@ -86,7 +85,8 @@ namespace LightPress
                 if (meetsSize)
                 {
                     c.sizeMatches++;
-                    if (query.Length == 0 || row.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0)
+                    if ((mediaType == 0 || row.Video == (mediaType == 2)) &&
+                        (query.Length == 0 || row.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0))
                     {
                         if (row.Status == State.Saved) c.allDone++;
                         if (row.Status == State.Recommended) c.allGood++;
@@ -124,22 +124,7 @@ namespace LightPress
             Show("PickLarge", c.largePhotos > 0 && photoRead == null);
             Btn("PickLarge").Content = "只选偏大图片 (" + c.largePhotos.ToString("N0") + ")";
             Show("ReviewFilter", c.hasAnalysis || filter == 5);
-            Find<RadioButton>("ReviewFilter").Content = TabLabel("待复核", c.allReview);
-            Find<RadioButton>("GoodFilter").Content = TabLabel("可省 ≥5%", c.allGood);
-            Find<RadioButton>("DoneFilter").Content = TabLabel("已完成", c.allDone);
-            foreach (var col in table.Columns)
-            {
-                bool show;
-                switch (col.SortMemberPath)
-                {
-                    case "PixelBits": case "DensityRatio": show = c.withPhoto > 0 || (photoRead != null && c.photos > 0); break;
-                    case "BitsPerSecond": show = c.withRate > 0 || mediaType == 2 || (videoRead != null && c.videos > 0); break;
-                    case "ReviewOrder": show = c.visibleAnalysis; break;
-                    case "After": case "Ratio": show = c.hasSizes || (!c.visibleAnalysis && c.withPhoto == 0 && c.withRate == 0); break;
-                    default: continue;
-                }
-                col.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            }
+            LayoutResults();
             bool noMatch = rows.Count > 0 && view.Count == 0;
             Show("NoMatchesBox", noMatch);
             Show("NoMatchesReset", noMatch && total > 0);
@@ -165,25 +150,26 @@ namespace LightPress
         {
             var c = counts;
             allCheck.IsEnabled = c.available > 0 && !projecting && !saving;
-            allCheck.IsChecked = c.visible == 0 ? (bool?)false : (c.visible == c.available ? (bool?)true : null);
-            Text("Selection").Text = "已选 " + c.selected.ToString("N0") + " 项  ·  " + Display.Size(c.bytes) +
-                (c.selected == c.visible ? "" : "  （含隐藏 " + (c.selected - c.visible) + " 项）");
-            Text("Selection").ToolTip = Text("Selection").Text;
+            allCheck.IsChecked = c.selected == 0 ? (bool?)false : (c.selected == c.available ? (bool?)true : null);
+            Text("Selection").Text = "已勾选 " + c.selected.ToString("N0") + " 项  ·  " + Display.Size(c.bytes);
+            Text("Selection").ToolTip = Text("Selection").Text +
+                (c.hidden == 0 ? "" : "\n已隐藏的 " + c.hidden.ToString("N0") + " 项不参与本次处理。");
             var summary = Text("Summary");
             if (c.tested > 0)
             {
-                long reclaimed = Math.Max(c.saved, 0);
+                long reclaimed = Math.Abs(c.saved);
                 int pctNum = c.testedBytes > 0 && reclaimed > 0
                     ? (int)Math.Floor(reclaimed * 100.0 / c.testedBytes)
                     : 0;
-                string pct = pctNum > 0 ? " (-" + pctNum + "%)" : "";
-                summary.Text = "预计减小 " + Display.Size(reclaimed) + pct +
+                string pct = pctNum > 0 ? " (" + (c.saved < 0 ? "+" : "−") + pctNum + "%)" : "";
+                summary.Text = (c.saved == 0 ? "预计大小不变" : (c.saved < 0 ? "预计增加 " : "预计减小 ") + Display.Size(reclaimed) + pct) +
                     (c.tested == c.selected ? "" : "  ·  已试压 " + c.tested + " 项");
-                summary.SetResourceReference(TextBlock.ForegroundProperty, reclaimed > 0 ? "SaveText" : "Sub");
+                summary.SetResourceReference(TextBlock.ForegroundProperty, c.saved < 0 ? "WarnText" : reclaimed > 0 ? "SaveText" : "Sub");
             }
             else
             {
-                summary.Text = c.done > 0 && c.selected == 0 ? "点击行尾的 ··· 查看文件位置" : "单击缩略图预览，勾选文件后处理";
+                summary.Text = c.hidden > 0 ? "另有 " + c.hidden.ToString("N0") + " 项已隐藏，不会处理" :
+                    c.done > 0 && c.selected == 0 ? "点击行尾的 ··· 查看文件位置" : "单击行预览，勾选文件后处理";
                 summary.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
             }
             ConfigureTargetButton("Rates", "读取码率", " 个视频", c.videos, c.selectedVideos);
@@ -194,9 +180,10 @@ namespace LightPress
             SetEnabled("PickReview", !projecting && !saving);
             SetEnabled("Recommend", !projecting && !saving);
             SetEnabled("Report", !projecting);
-            SetEnabled("Inspect", c.selected > 0 && !Busy && !projecting);
-            SetEnabled("Trial", c.selected > 0 && !Busy && !projecting);
-            SetEnabled("Compress", c.selected > 0 && !Busy && !projecting);
+            bool ready = c.selected > 0 && !Busy && !projecting && !searchTimer.IsEnabled;
+            SetEnabled("Inspect", ready);
+            SetEnabled("Trial", ready && (!probing || c.selectedVideos == 0));
+            SetEnabled("Compress", ready && (!probing || c.selectedVideos == 0));
             Show("ClearSelection", c.selected != 0);
         }
 

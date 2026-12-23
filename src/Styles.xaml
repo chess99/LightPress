@@ -26,6 +26,7 @@
     <Setter Property="HorizontalAlignment" Value="Center"/>
   </Style>
 
+  <!-- Slider for quality, rate control and encoding speed -->
   <Style TargetType="Slider">
       <Setter Property="Height" Value="20"/>
       <Setter Property="IsMoveToPointEnabled" Value="True"/>

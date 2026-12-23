@@ -178,7 +178,7 @@
                 <Grid Margin="0,11,0,0">
                   <TextBlock x:Name="ImageLabel" Text="JPG 质量" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" FontSize="12.5"/>
                   <Border HorizontalAlignment="Right" Background="{DynamicResource SubtleBg}" CornerRadius="7" Padding="2">
-                    <UniformGrid Rows="1" x:Name="Quick" Width="145">
+                    <UniformGrid Rows="1" x:Name="Quick" Width="153">
                       <RadioButton x:Name="Q80" GroupName="Quality" Content="80"/>
                       <RadioButton x:Name="Custom" GroupName="Quality" Content="85" Visibility="Collapsed"/>
                       <RadioButton x:Name="Q90" GroupName="Quality" Content="90"/>
@@ -225,6 +225,10 @@
                   <Path Data="M1 7.5 Q9.5 -3.5 18 7.5 Q9.5 18.5 1 7.5 Z M9.5 4.8 A2.7 2.7 0 1 0 9.51 4.8" StrokeThickness="1.35"/>
                   <Path x:Name="ThumbOff" Data="M2 1 L17 14" StrokeThickness="1.7" Visibility="Collapsed"/>
                 </Grid>
+              </Button>
+              <Button x:Name="Columns" DockPanel.Dock="Right" Width="32" Height="30" Margin="6,0,0,0" Padding="0" Foreground="{DynamicResource Sub}"
+                      ToolTip="列显示与排序" AutomationProperties.Name="列显示与排序" Visibility="Collapsed">
+                <Path Data="M1 2 H16 V15 H1 Z M6 2 V15 M11 2 V15" StrokeThickness="1.4"/>
               </Button>
               <Grid x:Name="SearchPanel" Visibility="Collapsed" DockPanel.Dock="Right" Width="168">
                 <TextBox x:Name="Search" Height="30" Padding="29,0,24,0" AutomationProperties.Name="搜索文件或路径"/>
@@ -373,7 +377,7 @@
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="原大小" HeaderStyle="{StaticResource HeaderNum}" Binding="{Binding Size}" SortMemberPath="Bytes" Width="74" MinWidth="66" ElementStyle="{StaticResource CellNum}"/>
-                <DataGridTemplateColumn Header="试压优先级" SortMemberPath="Priority" Width="88" MinWidth="75">
+                <DataGridTemplateColumn Header="优先级" SortMemberPath="Priority" Width="70" MinWidth="60">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
                       <StackPanel Orientation="Horizontal" ToolTip="{Binding PriorityTip}">
@@ -460,6 +464,10 @@
                           <Setter TargetName="DeltaPill" Property="Background" Value="{DynamicResource SaveBg}"/>
                           <Setter TargetName="Delta" Property="Foreground" Value="{DynamicResource SaveText}"/>
                           <Setter TargetName="Delta" Property="FontWeight" Value="Bold"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding Grew}" Value="True">
+                          <Setter TargetName="DeltaPill" Property="Background" Value="{DynamicResource WarnBg}"/>
+                          <Setter TargetName="Delta" Property="Foreground" Value="{DynamicResource WarnText}"/>
                         </DataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate>
@@ -660,7 +668,7 @@
 
       <Grid x:Name="OptionsLayer" Grid.Row="1" Background="#6209101B" Visibility="Collapsed" KeyboardNavigation.TabNavigation="Cycle">
         <Border x:Name="Advanced" Background="{DynamicResource CardBg}" BorderBrush="{DynamicResource Border}" BorderThickness="1"
-                Margin="14" Width="490" MaxHeight="570" CornerRadius="14" Padding="22,16,22,18" Visibility="Collapsed">
+                Margin="14" Width="490" MaxHeight="570" VerticalAlignment="Center" CornerRadius="14" Padding="22,16,22,18" Visibility="Collapsed">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <StackPanel>

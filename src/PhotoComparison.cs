@@ -103,9 +103,11 @@ namespace LightPress
         {
             get
             {
-                if (Peers == null) return false;
-                return Peers.Count < PhotoComparison.Minimum ?
-                    PixelBits >= PhotoComparison.Limit(Picture.Format) : Peers.Outlier(PixelBits);
+                var group = Peers;
+                var picture = Picture;
+                if (group == null || picture == null) return false;
+                return group.Count < PhotoComparison.Minimum ?
+                    picture.BitsPerPixel >= PhotoComparison.Limit(picture.Format) : group.Outlier(picture.BitsPerPixel);
             }
         }
         public double DensityRatio { get { return Peers == null || Peers.Median == 0 ? 0 : PixelBits / Peers.Median; } }

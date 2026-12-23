@@ -133,8 +133,7 @@ namespace LightPress
                 var frame = Photo.ReadFrame(file, BitmapCacheOption.None, token);
                 int width = frame.PixelWidth, height = frame.PixelHeight;
                 long pixels = (long)width * height;
-                if (pixels > 120000000 || Math.Max(width, height) > 65535)
-                    throw new Skip("图片尺寸过大，无法安全预览。");
+            Photo.CheckSize(width, height);
                 bool heavy = pixels > 16000000;
                 if (heavy) LargeDecode.Wait(token);
                 try { result = Decode(frame, size, token); }

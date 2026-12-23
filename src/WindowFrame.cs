@@ -18,6 +18,32 @@ namespace LightPress
         [DllImport("dwmapi.dll")]
         static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct Bounds { public int Left, Top, Right, Bottom; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct MonitorInfo { public int Size; public Bounds Screen, Work; public int Flags; }
+        [DllImport("user32.dll")]
+        static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+        [DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr window, out Bounds rect);
+
+        // Maximized HWNDs may extend past the work area. Read the actual
+        // per-monitor overhang instead of applying a second fixed border.
+        static Thickness WorkAreaInset(Window window, IntPtr hwnd)
+        {
+            Bounds bounds;
+            var info = new MonitorInfo { Size = Marshal.SizeOf(typeof(MonitorInfo)) };
+            if (!GetWindowRect(hwnd, out bounds) || !GetMonitorInfo(MonitorFromWindow(hwnd, 2), ref info))
+                return SystemParameters.WindowResizeBorderThickness;
+            var dpi = VisualTreeHelper.GetDpi(window);
+            return new Thickness(Math.Max(0, info.Work.Left - bounds.Left) / dpi.DpiScaleX,
+                Math.Max(0, info.Work.Top - bounds.Top) / dpi.DpiScaleY,
+                Math.Max(0, bounds.Right - info.Work.Right) / dpi.DpiScaleX,
+                Math.Max(0, bounds.Bottom - info.Work.Bottom) / dpi.DpiScaleY);
+        }
+
         internal static bool Apply(Window window)
         {
             var hwnd = new WindowInteropHelper(window).Handle;
@@ -36,7 +62,7 @@ namespace LightPress
             }
             root.BorderBrush = (Brush)window.FindResource("Border");
             root.BorderThickness = new Thickness(native || max ? 0 : 1);
-            root.Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + 4) : new Thickness(0);
+            root.Margin = max ? WorkAreaInset(window, hwnd) : new Thickness(0);
             return native;
         }
     }
