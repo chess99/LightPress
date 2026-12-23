@@ -24,6 +24,7 @@ namespace LightPress
     {
         public readonly long BitsPerSecond;
         public readonly bool Total;
+        public readonly string Codec;
         public readonly string Format;
         public readonly int Width, Height;
         public readonly double Seconds, Fps;
@@ -32,6 +33,7 @@ namespace LightPress
         {
             BitsPerSecond = rate;
             Total = total;
+            Codec = codec ?? "";
             Width = width;
             Height = height;
             Seconds = seconds;
@@ -39,7 +41,7 @@ namespace LightPress
             var time = TimeSpan.FromSeconds(seconds);
             string duration = (int)time.TotalHours > 0 ? ((int)time.TotalHours) + ":" + time.ToString(@"mm\:ss") :
                 time.ToString(@"mm\:ss");
-            Format = (codec ?? "").ToUpperInvariant() + " · " + width + "×" + height +
+            Format = Codec.ToUpperInvariant() + " · " + width + "×" + height +
                 (fps > 0 ? " · " + fps.ToString("0.##", CultureInfo.InvariantCulture) + " fps" : "") + " · " + duration;
         }
 
@@ -61,8 +63,8 @@ namespace LightPress
         public bool Video { get; private set; }
         public long Bytes { get; private set; }
         public DateTime ModifiedUtc { get; private set; }
-        public string Name { get { return Path.GetFileName(Source); } }
-        public string Folder { get { return Path.GetDirectoryName(Source); } }
+        public string Name { get; private set; }
+        public string Folder { get; private set; }
         public string Size { get { return Display.Size(Bytes); } }
         public State Status { get; private set; }
         public long After { get; private set; }
@@ -145,6 +147,8 @@ namespace LightPress
         internal Media(string path, bool video, long length, DateTime modifiedUtc)
         {
             Source = path;
+            Name = Path.GetFileName(path);
+            Folder = Path.GetDirectoryName(path);
             Video = video;
             Bytes = length;
             ModifiedUtc = modifiedUtc;
@@ -155,6 +159,12 @@ namespace LightPress
         {
             long limit = Video ? videoLimit : photoLimit;
             return limit >= 0 && Bytes >= limit;
+        }
+
+        internal void SetFactsSilent(VideoFacts facts, string error = null)
+        {
+            Facts = facts;
+            ProbeError = error;
         }
 
         public void SetFacts(VideoFacts facts, string error = null)

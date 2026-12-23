@@ -33,9 +33,28 @@ namespace LightPress
         internal static PhotoFacts Read(Media row, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            Processor.CheckSource(row);
-            using (var input = new FileStream(MediaPaths.ForIO(row.Source), FileMode.Open, FileAccess.Read, FileShare.Read))
+            // Check link/reparse attributes on the path itself BEFORE opening the stream
+            // (GetFileInformationByHandle reports target attributes after symlink resolution).
+            FastPhotoHeader.CheckLinkSafe(row.Source);
+            FileStream input;
+            try
             {
+                input = new FileStream(MediaPaths.ForIO(row.Source), FileMode.Open, FileAccess.Read, FileShare.Read, 4096);
+            }
+            catch (FileNotFoundException) { throw new Skip("原文件缺失或已变化，请重新扫描。"); }
+            catch (DirectoryNotFoundException) { throw new Skip("原文件缺失或已变化，请重新扫描。"); }
+
+            using (input)
+            {
+                FastPhotoHeader.CheckHandleSource(input, row);
+                PhotoFacts fast;
+                if (FastPhotoHeader.TryRead(input, input.Length, token, out fast))
+                {
+                    token.ThrowIfCancellationRequested();
+                    FastPhotoHeader.CheckHandleSource(input, row);
+                    return fast;
+                }
+                input.Position = 0;
                 string container;
                 // Query the frame descriptor and EXIF without requesting pixel data.
                 var frame = Photo.ReadFrame(input, BitmapCacheOption.None, token, out container, true);
@@ -44,7 +63,7 @@ namespace LightPress
                 bool swap = orientation >= 5 && orientation <= 8;
                 int w = frame.PixelWidth, h = frame.PixelHeight;
                 token.ThrowIfCancellationRequested();
-                Processor.CheckSource(row);
+                FastPhotoHeader.CheckHandleSource(input, row);
                 return new PhotoFacts(swap ? h : w, swap ? w : h, input.Length, container);
             }
         }

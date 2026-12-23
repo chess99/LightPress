@@ -1,11 +1,14 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace LightPress
 {
@@ -56,6 +59,28 @@ namespace LightPress
         {
             var entries = excluded ? Exclusions : Issues;
             if (entries.Count < 10) entries.Add(reason + "   " + MediaPaths.Plain(path));
+        }
+
+        public void Merge(ScanStats part)
+        {
+            Files += part.Files;
+            Unsupported += part.Unsupported;
+            Empty += part.Empty;
+            Protected += part.Protected;
+            Unreadable += part.Unreadable;
+            Inaccessible += part.Inaccessible;
+            Excluded += part.Excluded;
+            Videos += part.Videos;
+            foreach (var kv in part.other)
+            {
+                long count;
+                if (other.TryGetValue(kv.Key, out count)) other[kv.Key] = count + kv.Value;
+                else if (other.Count < 128) other[kv.Key] = kv.Value;
+            }
+            foreach (string entry in part.Issues)
+                if (Issues.Count < 10) Issues.Add(entry);
+            foreach (string entry in part.Exclusions)
+                if (Exclusions.Count < 10) Exclusions.Add(entry);
         }
 
         public string Report(int visible, int matchedSize)
@@ -117,52 +142,109 @@ namespace LightPress
                 error is NotSupportedException || error is ArgumentException;
         }
 
-        static string Exclusion(DirectoryInfo dir, string fullName)
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct WIN32_FIND_DATAW
+        {
+            public uint dwFileAttributes;
+            public uint ftCreationTimeLow;
+            public uint ftCreationTimeHigh;
+            public uint ftLastAccessTimeLow;
+            public uint ftLastAccessTimeHigh;
+            public uint ftLastWriteTimeLow;
+            public uint ftLastWriteTimeHigh;
+            public uint nFileSizeHigh;
+            public uint nFileSizeLow;
+            public uint dwReserved0;
+            public uint dwReserved1;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)]
+            public string cFileName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)]
+            public string cAlternateFileName;
+        }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern IntPtr FindFirstFileExW(string lpFileName, int fInfoLevelId, out WIN32_FIND_DATAW lpFindFileData,
+            int fSearchOp, IntPtr lpSearchFilter, int dwAdditionalFlags);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool FindNextFileW(IntPtr hFindFile, out WIN32_FIND_DATAW lpFindFileData);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        static extern bool FindClose(IntPtr hFindFile);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern uint GetFileAttributesW(string lpFileName);
+
+        static readonly IntPtr INVALID_HANDLE = new IntPtr(-1);
+        const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;
+        const int FindExInfoBasic = 1;
+        const int FIND_FIRST_EX_LARGE_FETCH = 2;
+
+        sealed class WorkerState
+        {
+            public readonly List<Media> Found = new List<Media>();
+            public readonly ScanStats Stats = new ScanStats();
+        }
+
+        static string Exclusion(FileAttributes attributes, string name, string fullName)
         {
             string root = Path.GetPathRoot(fullName);
             bool volume = fullName.TrimEnd('\\').Equals(root.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
             var blocked = volume ? Unsafe & ~FileAttributes.System : Unsafe;
-            if ((dir.Attributes & blocked) != 0) return "系统属性、链接或离线";
+            if ((attributes & blocked) != 0) return "系统属性、链接或离线";
             if (volume) return null;
-            if (Excluded.Contains(dir.Name)) return "输出、备份或开发目录";
-            if (VolumeFolders.Contains(dir.Name) &&
+            if (Excluded.Contains(name)) return "输出、备份或开发目录";
+            if (VolumeFolders.Contains(name) &&
                 string.Equals(Path.GetDirectoryName(fullName), root, StringComparison.OrdinalIgnoreCase)) return "系统目录";
-            if (dir.Name.Equals("AppData", StringComparison.OrdinalIgnoreCase) &&
+            if (name.Equals("AppData", StringComparison.OrdinalIgnoreCase) &&
                 string.Equals(Path.GetDirectoryName(Path.GetDirectoryName(fullName)),
                     Path.Combine(root, "Users"), StringComparison.OrdinalIgnoreCase)) return "应用数据";
             return null;
         }
 
-        void Inspect(FileInfo file)
+        static string GetExtension(string fileName)
         {
-            Stats.Files++;
-            try
-            {
-                if ((file.Attributes & Unsafe) != 0)
-                {
-                    Stats.Protected++;
-                    Stats.Record(file.FullName, "系统文件、链接或离线", true);
-                    return;
-                }
-                string ext = file.Extension;
-                bool movie = Movies.Contains(ext);
-                if (!movie && !Pictures.Contains(ext)) { Stats.OtherFormat(ext); return; }
-                if (file.Length == 0) { Stats.Empty++; return; }
-                Found.Add(new Media(file, movie));
-                if (movie) Stats.Videos++;
-            }
-            catch (Exception error)
-            {
-                if (!Recoverable(error)) throw;
-                Stats.Unreadable++;
-                Stats.Record(file.FullName, "文件读取失败", false);
-            }
+            int dot = fileName.LastIndexOf('.');
+            return dot < 0 ? "" : fileName.Substring(dot);
         }
 
-        // Enumerate once, independent of all UI filters. Don't start a decoder per file.
+        static void InspectEntry(string fullExtPath, ref WIN32_FIND_DATAW fd, WorkerState state)
+        {
+            state.Stats.Files++;
+            var attrs = (FileAttributes)fd.dwFileAttributes;
+            if ((attrs & Unsafe) != 0)
+            {
+                state.Stats.Protected++;
+                state.Stats.Record(fullExtPath, "系统文件、链接或离线", true);
+                return;
+            }
+            string ext = GetExtension(fd.cFileName);
+            bool movie = Movies.Contains(ext);
+            if (!movie && !Pictures.Contains(ext)) { state.Stats.OtherFormat(ext); return; }
+            long size = ((long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+            if (size == 0) { state.Stats.Empty++; return; }
+            long ft = ((long)fd.ftLastWriteTimeHigh << 32) | fd.ftLastWriteTimeLow;
+            DateTime modifiedUtc;
+            try
+            {
+                modifiedUtc = DateTime.FromFileTimeUtc(ft);
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                state.Stats.Unreadable++;
+                state.Stats.Record(fullExtPath, "文件读取失败", false);
+                return;
+            }
+            state.Found.Add(new Media(MediaPaths.Plain(fullExtPath), movie, size, modifiedUtc));
+            if (movie) state.Stats.Videos++;
+        }
+
+        // Parallel Win32 FindFirstFileExW(FindExInfoBasic | LARGE_FETCH) scanner.
+        // Avoids per-file FileInfo allocations and redundant dir.Exists syscalls.
         public void Run(IEnumerable<string> roots, CancellationToken cancel, IProgress<ScanStats> progress = null)
         {
-            var todo = new Stack<DirectoryInfo>();
             var inputs = new List<string>();
             foreach (var root in roots)
             {
@@ -180,45 +262,166 @@ namespace LightPress
                     Stats.Record(root, "路径不可用", false);
                 }
             }
+
+            var queue = new ConcurrentQueue<string>();
+            int pending = 0;
             foreach (string path in inputs)
-                todo.Push(new DirectoryInfo(MediaPaths.Extended(path.Length == Path.GetPathRoot(path).Length ?
-                    path : path.TrimEnd('\\'))));
-            var timer = Stopwatch.StartNew();
-            while (todo.Count > 0 && !cancel.IsCancellationRequested)
             {
-                DirectoryInfo dir = todo.Pop();
-                Stats.Current = MediaPaths.Plain(dir.FullName);
-                try
+                if (cancel.IsCancellationRequested) break;
+                string extRoot = MediaPaths.Extended(path.Length == Path.GetPathRoot(path).Length ?
+                    path : path.TrimEnd('\\'));
+                uint attrs = GetFileAttributesW(extRoot);
+                if (attrs == INVALID_FILE_ATTRIBUTES || ((FileAttributes)attrs & FileAttributes.Directory) == 0)
                 {
-                    if (!dir.Exists) throw new DirectoryNotFoundException();
-                    string reason = Exclusion(dir, Stats.Current);
-                    if (reason != null)
-                    {
-                        Stats.Excluded++;
-                        Stats.Record(dir.FullName, reason, true);
-                        continue;
-                    }
-                    foreach (var entry in dir.EnumerateFileSystemInfos())
-                    {
-                        if (cancel.IsCancellationRequested) break;
-                        if (progress != null && timer.ElapsedMilliseconds >= 180)
-                        {
-                            progress.Report(new ScanStats { Files = Stats.Files, Matches = Found.Count, Videos = Stats.Videos,
-                                Inaccessible = Stats.Inaccessible, Current = Stats.Current });
-                            timer.Restart();
-                        }
-                        var child = entry as DirectoryInfo;
-                        if (child != null) todo.Push(child);
-                        else Inspect((FileInfo)entry);
-                    }
-                }
-                catch (Exception error)
-                {
-                    if (!Recoverable(error)) throw;
                     Stats.Inaccessible++;
-                    Stats.Record(dir.FullName, "目录不可用", false);
+                    Stats.Record(extRoot, "目录不可用", false);
+                    continue;
+                }
+                string plainRoot = MediaPaths.Plain(extRoot);
+                string rootName = Path.GetFileName(plainRoot.TrimEnd('\\'));
+                string reason = Exclusion((FileAttributes)attrs, rootName, plainRoot);
+                if (reason != null)
+                {
+                    Stats.Excluded++;
+                    Stats.Record(extRoot, reason, true);
+                    continue;
+                }
+                Interlocked.Increment(ref pending);
+                queue.Enqueue(extRoot);
+            }
+
+            if (pending > 0)
+            {
+                int workerCount = Math.Max(1, Math.Min(4, Environment.ProcessorCount));
+                var states = new WorkerState[workerCount];
+                long globalFiles = 0, globalMatches = 0, globalVideos = 0;
+                int globalInacc = Stats.Inaccessible;
+                string currentDir = "";
+                var done = new ManualResetEventSlim(false);
+                var timer = Stopwatch.StartNew();
+                long lastReport = 0;
+
+                var tasks = new Task[workerCount];
+                for (int w = 0; w < workerCount; w++)
+                {
+                    int idx = w;
+                    var ws = new WorkerState();
+                    states[idx] = ws;
+                    tasks[idx] = Task.Run(() => {
+                        WIN32_FIND_DATAW fd;
+                        while (!done.IsSet && !cancel.IsCancellationRequested)
+                        {
+                            string dir;
+                            if (!queue.TryDequeue(out dir))
+                            {
+                                Thread.Sleep(1);
+                                continue;
+                            }
+                            string plainDir = MediaPaths.Plain(dir);
+                            Volatile.Write(ref currentDir, plainDir);
+                            string dirPrefix = dir.EndsWith("\\", StringComparison.Ordinal) ? dir : dir + "\\";
+                            string pattern = dirPrefix + "*";
+                            long prevFiles = ws.Stats.Files;
+                            long prevMatches = ws.Found.Count;
+                            long prevVideos = ws.Stats.Videos;
+                            int prevInacc = ws.Stats.Inaccessible;
+
+                            try
+                            {
+                                IntPtr handle = FindFirstFileExW(pattern, FindExInfoBasic, out fd, 0, IntPtr.Zero, FIND_FIRST_EX_LARGE_FETCH);
+                                if (handle == INVALID_HANDLE)
+                                {
+                                    int err = Marshal.GetLastWin32Error();
+                                    // ERROR_FILE_NOT_FOUND (2) means empty directory.
+                                    if (err != 2)
+                                    {
+                                        ws.Stats.Inaccessible++;
+                                        ws.Stats.Record(dir, "目录不可用", false);
+                                    }
+                                }
+                                else
+                                {
+                                    try
+                                    {
+                                        do
+                                        {
+                                            if (cancel.IsCancellationRequested) break;
+                                            string name = fd.cFileName;
+                                            if (name == "." || name == "..") continue;
+                                            string childExt = dirPrefix + name;
+                                            var attrs = (FileAttributes)fd.dwFileAttributes;
+                                            if ((attrs & FileAttributes.Directory) != 0)
+                                            {
+                                                string childPlain = MediaPaths.Plain(childExt);
+                                                string reason = Exclusion(attrs, name, childPlain);
+                                                if (reason != null)
+                                                {
+                                                    ws.Stats.Excluded++;
+                                                    ws.Stats.Record(childExt, reason, true);
+                                                    continue;
+                                                }
+                                                Interlocked.Increment(ref pending);
+                                                queue.Enqueue(childExt);
+                                            }
+                                            else
+                                            {
+                                                InspectEntry(childExt, ref fd, ws);
+                                            }
+                                        } while (FindNextFileW(handle, out fd));
+                                    }
+                                    finally
+                                    {
+                                        FindClose(handle);
+                                    }
+                                }
+                            }
+                            catch (Exception error)
+                            {
+                                if (!Recoverable(error)) throw;
+                                ws.Stats.Inaccessible++;
+                                ws.Stats.Record(dir, "目录不可用", false);
+                            }
+                            finally
+                            {
+                                long df = ws.Stats.Files - prevFiles;
+                                long dm = ws.Found.Count - prevMatches;
+                                long dv = ws.Stats.Videos - prevVideos;
+                                int di = ws.Stats.Inaccessible - prevInacc;
+                                if (df != 0) Interlocked.Add(ref globalFiles, df);
+                                if (dm != 0) Interlocked.Add(ref globalMatches, dm);
+                                if (dv != 0) Interlocked.Add(ref globalVideos, dv);
+                                if (di != 0) Interlocked.Add(ref globalInacc, di);
+
+                                if (progress != null)
+                                {
+                                    long now = timer.ElapsedMilliseconds;
+                                    long prev = Interlocked.Read(ref lastReport);
+                                    if (now - prev >= 180 && Interlocked.CompareExchange(ref lastReport, now, prev) == prev)
+                                    {
+                                        progress.Report(new ScanStats {
+                                            Files = Interlocked.Read(ref globalFiles),
+                                            Matches = (int)Interlocked.Read(ref globalMatches),
+                                            Videos = (int)Interlocked.Read(ref globalVideos),
+                                            Inaccessible = globalInacc,
+                                            Current = Volatile.Read(ref currentDir)
+                                        });
+                                    }
+                                }
+                                if (Interlocked.Decrement(ref pending) == 0) done.Set();
+                            }
+                        }
+                    });
+                }
+                Task.WaitAll(tasks);
+
+                foreach (var ws in states)
+                {
+                    if (ws == null) continue;
+                    Found.AddRange(ws.Found);
+                    Stats.Merge(ws.Stats);
                 }
             }
+
             Stats.Matches = Found.Count;
             Stats.Stopped = cancel.IsCancellationRequested;
             Found.Sort((a, b) => b.Bytes.CompareTo(a.Bytes));

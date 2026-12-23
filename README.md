@@ -48,7 +48,7 @@ $env:LIGHTPRESS_FFMPEG_DIR = 'D:\Programs\ffmpeg\bin'
 .\LightPress.cmd
 ~~~
 
-启动时会用一帧测试画面验证编码器。右上角显示检测状态，点击帮助可查看工具路径或失败原因。所有扫描与处理都在本地完成。
+启动时会并行验证 FFprobe 与 H.265 编码器。右上角显示检测状态，点击帮助可查看工具路径或失败原因。所有扫描与处理都在本地完成。为避免重启后重复运行耗时的冗余分析或外部探测，轻压会在 `%LocalAppData%\LightPress\cache-v1.bin` 保存**仅含 SHA-256 匿名指纹键**（不含明文文件路径）的结果缓存；设置 `$env:LIGHTPRESS_NO_CACHE = '1'` 可禁用缓存。
 
 ## 如何判断收益
 

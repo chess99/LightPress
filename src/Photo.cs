@@ -147,9 +147,45 @@ namespace LightPress
             catch (FileFormatException) { throw new Skip("无法读取图片头。"); }
         }
 
+        internal static void VerifyJpeg(Stream dest, int expectedWidth, int expectedHeight, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            dest.Position = 0;
+            var picture = new JpegBitmapDecoder(dest, BitmapCreateOptions.IgnoreImageCache,
+                BitmapCacheOption.OnLoad).Frames[0];
+            if (picture.PixelWidth != expectedWidth || picture.PixelHeight != expectedHeight)
+                throw new InvalidDataException("JPG 尺寸校验失败。");
+            // Force pixel decoding even if the codec deferred it until first use.
+            var line = new byte[picture.PixelWidth * 4];
+            picture.CopyPixels(new Int32Rect(0, picture.PixelHeight - 1, picture.PixelWidth, 1), line, line.Length, 0);
+        }
+
+        internal static long SaveFromCachedBytes(byte[] data, string output, int expectedWidth, int expectedHeight,
+                                                 CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            using (var dest = new FileStream(output, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                dest.Write(data, 0, data.Length);
+                VerifyJpeg(dest, expectedWidth, expectedHeight, token);
+                return dest.Length;
+            }
+        }
+
         internal static long Convert(Stream source, string output, int quality, bool replace,
                                      CancellationToken token, out string note)
         {
+            byte[] ignored;
+            int w, h;
+            return Convert(source, output, quality, replace, output != null, false, token,
+                out note, out ignored, out w, out h);
+        }
+
+        internal static long Convert(Stream source, string output, int quality, bool replace,
+                                     bool verify, bool captureBytes, CancellationToken token,
+                                     out string note, out byte[] encodedBytes, out int width, out int height)
+        {
+            encodedBytes = null;
             BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand, token);
             if ((long)frame.PixelWidth * frame.PixelHeight > 80000000 ||
                 frame.PixelWidth > 65535 || frame.PixelHeight > 65535)
@@ -157,6 +193,8 @@ namespace LightPress
 
             var metadata = frame.Metadata as BitmapMetadata;
             var image = Upright(Matte(frame, replace, token, out note), Orientation(metadata));
+            width = image.PixelWidth;
+            height = image.PixelHeight;
             token.ThrowIfCancellationRequested();
             var encoder = new JpegBitmapEncoder { QualityLevel = quality };
             encoder.Frames.Add(BitmapFrame.Create(image, null, null, null));
@@ -165,14 +203,11 @@ namespace LightPress
             {
                 encoder.Save(dest);
                 token.ThrowIfCancellationRequested();
-                dest.Position = 0;
-                var picture = new JpegBitmapDecoder(dest, BitmapCreateOptions.IgnoreImageCache,
-                    BitmapCacheOption.OnLoad).Frames[0];
-                if (picture.PixelWidth != image.PixelWidth || picture.PixelHeight != image.PixelHeight)
-                    throw new InvalidDataException("JPG 尺寸校验失败。");
-                // Force pixel decoding even if the codec deferred it until first use.
-                var line = new byte[picture.PixelWidth * 4];
-                picture.CopyPixels(new Int32Rect(0, picture.PixelHeight - 1, picture.PixelWidth, 1), line, line.Length, 0);
+                if (verify) VerifyJpeg(dest, width, height, token);
+                if (captureBytes && output == null && dest.Length <= TrialCache.MaxSingleEntryBytes)
+                {
+                    encodedBytes = ((MemoryStream)dest).ToArray();
+                }
                 return dest.Length;
             }
         }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Globalization;
@@ -8,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Threading;
 
 namespace LightPress
 {
@@ -254,7 +256,7 @@ namespace LightPress
             return active.Token;
         }
 
-        void Finish(string message)
+        void Finish(string message, bool skipRefresh = false)
         {
             active.Dispose();
             active = null;
@@ -269,7 +271,8 @@ namespace LightPress
             Show("Stop", false);
             Activity(message);
             query = search.Text.Trim();
-            Refresh();
+            if (skipRefresh) Totals();
+            else Refresh();
             if (closeAfterStop) Window.Close();
         }
 
@@ -309,6 +312,7 @@ namespace LightPress
             catch (ArgumentException ex) { Notice(ex.Message); return; }
             if (minPhoto < 0 && minVideo < 0) { Notice("请至少选择一种文件类型。"); return; }
 
+            trialCache.Clear();
             var token = Begin("正在读取目录…", true);
             Show("Table", false);
             Show("NoMatches", false);
@@ -355,6 +359,12 @@ namespace LightPress
         internal Task ReadRates() { return ReadMetadata(true); }
         internal Task ScreenPictures() { return ReadMetadata(false); }
 
+        sealed class InspectOutput
+        {
+            internal Media Row;
+            internal Inspection Result;
+        }
+
         internal async Task Inspect()
         {
             if (Busy || view == null) return;
@@ -362,32 +372,105 @@ namespace LightPress
             if (items.Count == 0) return;
             var token = Begin("正在抽样…", false);
             int completed = 0, review = 0, failed = 0;
+            int cacheDirty = 0;
             string message = "";
+            var queue = new ConcurrentQueue<InspectOutput>();
+            var photos = items.Where(x => !x.Video).ToList();
+            var videos = items.Where(x => x.Video).ToList();
+            string latestName = "";
+
+            Action drain = () => {
+                InspectOutput item;
+                while (queue.TryDequeue(out item))
+                {
+                    item.Row.SetAnalysis(item.Result);
+                    completed++;
+                    if (item.Result.Review) review++;
+                    if (item.Result.Failure != null) failed++;
+                    latestName = item.Row.Name;
+                }
+                Find<ProgressBar>("Progress").Value = (double)completed / items.Count;
+                Activity("冗余分析  " + completed + " / " + items.Count +
+                    (latestName.Length == 0 ? "" : "  ·  " + latestName));
+            };
+            var uiTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
+            uiTimer.Tick += (s, e) => drain();
+            uiTimer.Start();
+
+            Action<Media> runOne = row => {
+                token.ThrowIfCancellationRequested();
+                Inspection result = null;
+                try
+                {
+                    Processor.CheckSource(row);
+                    Inspection cached;
+                    if (resultCache.TryGetInspection(row, out cached))
+                    {
+                        result = cached;
+                    }
+                    else
+                    {
+                        result = Inspection.Run(row, encoder, token);
+                        if (result.Failure == null)
+                        {
+                            resultCache.PutInspection(row, result);
+                            Interlocked.Exchange(ref cacheDirty, 1);
+                        }
+                    }
+                }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex)
+                {
+                    token.ThrowIfCancellationRequested();
+                    result = new Inspection { Failure = ex.Message, Report = ex.Message };
+                }
+                queue.Enqueue(new InspectOutput { Row = row, Result = result });
+            };
+
             try
             {
                 table.Columns.First(c => c.SortMemberPath == "ReviewOrder").Visibility = Visibility.Visible;
-                foreach (Media row in items)
+                var jobs = new List<Task>();
+                if (photos.Count > 0)
                 {
-                    token.ThrowIfCancellationRequested();
-                    Activity("冗余分析  " + (completed + 1) + " / " + items.Count + "  ·  " + row.Name);
-                    if (Matches(row)) table.ScrollIntoView(row);
-                    var result = await Task.Run(() => Inspection.Run(row, encoder, token));
-                    row.SetAnalysis(result);
-                    if (result.Review) review++;
-                    if (result.Failure != null) failed++;
-                    Find<ProgressBar>("Progress").Value = (double)++completed / items.Count;
+                    int photoWorkers = Math.Max(1, Math.Min(Environment.ProcessorCount, 10));
+                    jobs.Add(MemoryBudgetPool.RunAsync(photos, photoWorkers, MemoryBudgetPool.DefaultMaxBudget,
+                        m => MemoryBudgetPool.EstimatePhotoBytes(m, MemoryBudgetPool.DefaultMaxBudget), runOne, token));
                 }
+                if (videos.Count > 0)
+                {
+                    int videoWorkers = Math.Max(1, Math.Min(Environment.ProcessorCount / 2, 6));
+                    var opts = new ParallelOptions { MaxDegreeOfParallelism = videoWorkers, CancellationToken = token };
+                    jobs.Add(Task.Run(() => Parallel.ForEach(videos, opts, runOne)));
+                }
+                await Task.WhenAll(jobs.ToArray());
             }
             catch (OperationCanceledException) { }
+            catch (AggregateException ae)
+            {
+                if (!(ae.GetBaseException() is OperationCanceledException))
+                    message = "分析中断：" + ae.GetBaseException().Message;
+            }
             catch (Exception ex) { message = "分析中断：" + ex.GetBaseException().Message; }
             finally
             {
+                uiTimer.Stop();
+                drain();
+                if (cacheDirty != 0) ThreadPool.QueueUserWorkItem(state => resultCache.Save());
                 if (message.Length == 0)
                     message = (token.IsCancellationRequested ? "已停止  ·  " : "") +
                         "已分析 " + (completed - failed) + " 项  ·  待复核 " + review + " 项" +
                         (failed == 0 ? "" : "  ·  无法分析 " + failed + " 项") + "  ·  点击分析结果查看依据";
                 Finish(message);
             }
+        }
+
+        sealed class ProcessUpdate
+        {
+            internal Media Row;
+            internal Result Done;
+            internal bool Working;
+            internal string WorkingText;
         }
 
         internal async Task Process(bool trial)
@@ -411,56 +494,253 @@ namespace LightPress
                 if (MessageBox.Show(Window, prompt, "轻压", MessageBoxButton.YesNo,
                     MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             }
-            var processor = new Processor(Quality, replace, trial, encoder);
+
+            var reservations = new PathReservation();
+            var processor = new Processor(Quality, replace, trial, encoder, trialCache, reservations);
             var token = Begin(trial ? "准备试压…" : "准备压缩…", false);
             int complete = 0, low = 0, skipped = 0, failed = 0;
             long gain = 0;
             string message = "";
-            try
-            {
-                foreach (Media row in items)
+            var queue = new ConcurrentQueue<ProcessUpdate>();
+            var inFlight = new ConcurrentDictionary<Media, byte>();
+            var applied = new ConcurrentDictionary<Media, byte>();
+            var bar = Find<ProgressBar>("Progress");
+            string latestStage = "";
+
+            var photos = items.Where(x => !x.Video).ToList();
+            var videos = items.Where(x => x.Video).ToList();
+
+            Action drain = () => {
+                ProcessUpdate upd;
+                while (queue.TryDequeue(out upd))
                 {
-                    if (token.IsCancellationRequested) break;
-                    int index = complete + low + skipped + failed;
-                    if (Matches(row)) table.ScrollIntoView(row);
-                    row.Update(State.Working, trial ? "试压中" : "压缩中");
-                    string prefix = (index + 1) + " / " + items.Count + "   ·   ";
-                    Activity(prefix + row.Name);
-                    var bar = Find<ProgressBar>("Progress");
-                    bar.Value = (double)index / items.Count;
-                    try
+                    if (upd.Done != null)
                     {
-                        Result result = await Task.Run(() => processor.Process(row, token, (fraction, stage) => {
-                            Window.Dispatcher.BeginInvoke(new Action(() => {
-                                if (row.Status != State.Working || token.IsCancellationRequested) return;
-                                bar.Value = (index + fraction) / items.Count;
-                                Activity(prefix + stage + " " + fraction.ToString("0%") + "   ·   " + row.Name);
-                            }));
-                        }));
-                        result.Apply(row);
-                        if (result.Status == State.Skipped) skipped++;
-                        else if (result.Status == State.Error) failed++;
-                        else if (result.Status == State.LittleGain) low++;
-                        else
+                        byte ignored;
+                        inFlight.TryRemove(upd.Row, out ignored);
+                        if (applied.TryAdd(upd.Row, 0))
                         {
-                            complete++;
-                            gain += Math.Max(0, row.Bytes - row.After);
+                            upd.Done.Apply(upd.Row);
+                            if (upd.Done.Status == State.Skipped) skipped++;
+                            else if (upd.Done.Status == State.Error) failed++;
+                            else if (upd.Done.Status == State.LittleGain) low++;
+                            else
+                            {
+                                complete++;
+                                gain += Math.Max(0, upd.Row.Bytes - upd.Row.After);
+                            }
                         }
                     }
-                    catch (OperationCanceledException) { row.Update(); break; }
+                    else if (upd.Working && !applied.ContainsKey(upd.Row) && !token.IsCancellationRequested)
+                    {
+                        upd.Row.Update(State.Working, upd.WorkingText);
+                    }
                 }
+                int doneCount = complete + low + skipped + failed;
+                bar.Value = (double)doneCount / items.Count;
+                string prefix = Math.Min(doneCount + 1, items.Count) + " / " + items.Count;
+                Activity(prefix + (latestStage.Length == 0 ? "" : "   ·   " + latestStage));
+            };
+
+            var uiTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
+            uiTimer.Tick += (s, e) => drain();
+            uiTimer.Start();
+
+            try
+            {
+                var tasks = new List<Task>();
+                if (photos.Count > 0)
+                {
+                    int photoWorkers = Math.Max(1, Math.Min(Environment.ProcessorCount, 10));
+                    tasks.Add(MemoryBudgetPool.RunAsync(photos, photoWorkers, MemoryBudgetPool.DefaultMaxBudget,
+                        m => MemoryBudgetPool.EstimatePhotoBytes(m, MemoryBudgetPool.DefaultMaxBudget),
+                        row => {
+                            token.ThrowIfCancellationRequested();
+                            inFlight.TryAdd(row, 0);
+                            string label = trial ? "试压中" : "压缩中";
+                            queue.Enqueue(new ProcessUpdate { Row = row, Working = true, WorkingText = label });
+                            Volatile.Write(ref latestStage, label + "   ·   " + row.Name);
+                            Result res = processor.Process(row, token);
+                            queue.Enqueue(new ProcessUpdate { Row = row, Done = res });
+                        }, token));
+                }
+
+                if (videos.Count > 0)
+                {
+                    tasks.Add(Task.Run(() => RunVideoPipeline(videos, processor, trial, token, queue, inFlight, s => Volatile.Write(ref latestStage, s))));
+                }
+
+                await Task.WhenAll(tasks.ToArray());
+                drain();
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
                     "  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
                     "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
                 if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
                 if (!trial && complete > 0) message += replace ? "  ·  原件已备份" : "  ·  已保留原件";
             }
-            catch (Exception ex) { message = "任务中断：" + ex.Message; }
+            catch (OperationCanceledException)
+            {
+                drain();
+                message = "已停止  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
+                    "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
+                if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
+            }
+            catch (Exception ex) { message = "任务中断：" + ex.GetBaseException().Message; }
             finally
             {
+                uiTimer.Stop();
+                drain();
+                // Reset all in-flight Working rows that were not already saved/applied.
+                foreach (var kv in inFlight.Keys)
+                {
+                    if (!applied.ContainsKey(kv) && kv.Status == State.Working) kv.Update();
+                }
                 if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("All").IsChecked = true;
                 Finish(message);
             }
+        }
+
+        // 3-stage video pipeline:
+        // Stage 1 (Prepare/Pre-check + PathReservation) ->
+        // Stage 2 (NVENC encode, adaptive 2 -> 1 session cap with transparent retry) ->
+        // Stage 3 (Overlapped CPU -xerror verify + atomic Install).
+        static void RunVideoPipeline(List<Media> videos, Processor processor, bool trial,
+            CancellationToken token, ConcurrentQueue<ProcessUpdate> queue,
+            ConcurrentDictionary<Media, byte> inFlight, Action<string> setStage)
+        {
+            int maxEncodeSlots = videos.Count > 1 ? 2 : 1;
+            int activeLimit = maxEncodeSlots;
+            object slotGate = new object();
+            int usedEncodeSlots = 0;
+            var verifyTasks = new ConcurrentBag<Task>();
+            var verifyGate = new SemaphoreSlim(Math.Max(1, Math.Min(Environment.ProcessorCount / 2, 4)));
+
+            var encodeWorkers = Math.Min(maxEncodeSlots, videos.Count);
+            var workQueue = new ConcurrentQueue<Media>(videos);
+            var workers = new Task[encodeWorkers];
+            for (int w = 0; w < encodeWorkers; w++)
+            {
+                workers[w] = Task.Run(() => {
+                    Media row;
+                    while (!token.IsCancellationRequested && workQueue.TryDequeue(out row))
+                    {
+                        Media current = row; // capture per-iteration local for Stage 2 progress & Stage 3 Task
+                        inFlight.TryAdd(current, 0);
+                        string workLabel = trial ? "试压中" : "编码中";
+                        queue.Enqueue(new ProcessUpdate { Row = current, Working = true, WorkingText = workLabel });
+                        Processor.VideoStage stage = null;
+                        try
+                        {
+                            // Stage 1: prepare & reserve
+                            stage = processor.PrepareVideoStage(current, token);
+
+                            // Stage 2: adaptive NVENC slot (<=2, auto-step down to 1 on driver session error)
+                            bool encoded = false;
+                            int attempts = 0;
+                            while (!encoded)
+                            {
+                                attempts++;
+                                int limitAtAcquire;
+                                lock (slotGate)
+                                {
+                                    while (usedEncodeSlots >= activeLimit)
+                                    {
+                                        if (token.IsCancellationRequested) token.ThrowIfCancellationRequested();
+                                        Monitor.Wait(slotGate, 50);
+                                    }
+                                    usedEncodeSlots++;
+                                    limitAtAcquire = activeLimit;
+                                }
+                                try
+                                {
+                                    processor.EncodeVideoStage(stage, token, (frac, st) => {
+                                        setStage(st + " " + frac.ToString("0%") + "   ·   " + current.Name);
+                                    });
+                                    encoded = true;
+                                }
+                                catch (OperationCanceledException) { throw; }
+                                catch (Exception ex)
+                                {
+                                    if (attempts == 1 && limitAtAcquire > 1 && VideoEncoder.IsNvencSessionError(ex.Message))
+                                    {
+                                        lock (slotGate)
+                                        {
+                                            if (activeLimit > 1) activeLimit = 1;
+                                        }
+                                        try { if (stage.Temp != null && System.IO.File.Exists(stage.Temp)) System.IO.File.Delete(stage.Temp); }
+                                        catch { }
+                                        continue;
+                                    }
+                                    throw;
+                                }
+                                finally
+                                {
+                                    lock (slotGate)
+                                    {
+                                        usedEncodeSlots--;
+                                        Monitor.PulseAll(slotGate);
+                                    }
+                                }
+                            }
+
+                            // Stage 3: overlap CPU verify + atomic Install with the next video's encode.
+                            verifyGate.Wait(token);
+                            var captured = stage;
+                            stage = null; // ownership transferred to Stage 3
+                            queue.Enqueue(new ProcessUpdate { Row = current, Working = true, WorkingText = "校验中" });
+                            verifyTasks.Add(Task.Run(() => {
+                                try
+                                {
+                                    Result res = processor.FinalizeVideoStage(captured, token, (frac, st) => {
+                                        setStage(st + " " + frac.ToString("0%") + "   ·   " + current.Name);
+                                    });
+                                    queue.Enqueue(new ProcessUpdate { Row = current, Done = res });
+                                }
+                                catch (OperationCanceledException)
+                                {
+                                    processor.CleanupVideoStage(captured);
+                                }
+                                catch (Skip sk)
+                                {
+                                    processor.CleanupVideoStage(captured);
+                                    queue.Enqueue(new ProcessUpdate { Row = current, Done = new Result(State.Skipped, sk.Message) });
+                                }
+                                catch (Exception ex)
+                                {
+                                    processor.CleanupVideoStage(captured);
+                                    queue.Enqueue(new ProcessUpdate { Row = current, Done = new Result(State.Error, ex.Message) });
+                                }
+                                finally
+                                {
+                                    verifyGate.Release();
+                                }
+                            }));
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            processor.CleanupVideoStage(stage);
+                            break;
+                        }
+                        catch (Skip sk)
+                        {
+                            processor.CleanupVideoStage(stage);
+                            queue.Enqueue(new ProcessUpdate { Row = current, Done = new Result(State.Skipped, sk.Message) });
+                        }
+                        catch (Exception ex)
+                        {
+                            processor.CleanupVideoStage(stage);
+                            queue.Enqueue(new ProcessUpdate { Row = current, Done = new Result(State.Error, ex.Message) });
+                        }
+                    }
+                });
+            }
+            Task.WaitAll(workers);
+                        try
+                        {
+                            // Wait for Stage 3 cleanup while also checking cancellation.
+                            Task.WaitAll(verifyTasks.ToArray());
+                        }
+                        catch { }
         }
     }
 }

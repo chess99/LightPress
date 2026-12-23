@@ -50,6 +50,8 @@ namespace LightPress
     {
         internal readonly Window Window;
         readonly VideoEncoder encoder = new VideoEncoder();
+        internal readonly TrialCache trialCache = new TrialCache();
+        internal readonly ResultCache resultCache = new ResultCache();
         readonly Dictionary<string, CheckBox> roots = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         readonly DataGrid table;
         readonly CheckBox allCheck;
@@ -142,6 +144,7 @@ namespace LightPress
                 Find<Border>("Root").Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + 4) : new Thickness(0);
             };
             Window.Closing += OnClosing;
+            Window.Closed += (s, e) => { trialCache.Clear(); resultCache.Save(); };
             Btn("Help").Click += (s, e) => ShowText("轻压 1.3   ·   使用说明",
                 "扫描\n选择磁盘或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
                 "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组至少 5 张才判断偏大。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
@@ -203,10 +206,11 @@ namespace LightPress
                 bool replace = On("Overwrite");
                 Text("SaveHint").Text = replace ? "原件移至「压缩前备份」，仍占用空间" : "副本保存在原目录下的「轻压输出」";
                 Text("SaveHint").Foreground = replace ? Color("#AB5B09") : Color("#656779");
+                trialCache.Clear();
                 InvalidateTrials(true);
             };
             foreach (var q in new[] { "Q80", "Q90", "Q95" })
-                Find<RadioButton>(q).Checked += (s, e) => InvalidateTrials(false);
+                Find<RadioButton>(q).Checked += (s, e) => { trialCache.Clear(); InvalidateTrials(false); };
             string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter" };
             foreach (string tab in tabs)
                 Find<RadioButton>(tab).Checked += (s, e) => {
@@ -234,6 +238,7 @@ namespace LightPress
                     row.Chosen = !row.Chosen;
                 }
             };
+            table.Sorting += OnTableSorting;
             table.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => {
                 var button = e.OriginalSource as Button;
                 if (button != null && (string)button.Tag == "Details") Details(button, (Media)button.DataContext);

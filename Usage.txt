@@ -7,6 +7,7 @@
 读取视频信息需要 ffprobe.exe，视频冗余分析还需 ffmpeg.exe。视频试压与压缩另需支持 H.265 NVENC 的 NVIDIA 显卡及兼容驱动。
 程序从本机 PATH 中查找工具。也可用 LIGHTPRESS_FFMPEG_DIR 指定包含两个工具的目录，设置后重启。
 程序在本机处理文件，不上传媒体或扫描结果。
+冗余分析与外部探测结果会以仅含 SHA-256 匿名指纹键（不含明文文件路径）的形式缓存于 %LocalAppData%\LightPress\cache-v1.bin；设置 LIGHTPRESS_NO_CACHE=1 可禁用缓存。
 
 扫描与筛选
 

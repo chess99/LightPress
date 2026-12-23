@@ -1,14 +1,67 @@
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace LightPress
 {
+    internal sealed class FastMediaComparer : IComparer
+    {
+        readonly string primaryField;
+        readonly ListSortDirection direction;
+        readonly bool metadataPhoto;
+
+        internal FastMediaComparer(string field, ListSortDirection dir, bool isMetadataPhoto = false)
+        {
+            primaryField = field ?? "Bytes";
+            direction = dir;
+            metadataPhoto = isMetadataPhoto;
+        }
+
+        public int Compare(object x, object y)
+        {
+            var a = (Media)x;
+            var b = (Media)y;
+            if (metadataPhoto)
+            {
+                int m = b.UnusuallyLarge.CompareTo(a.UnusuallyLarge);
+                if (m != 0) return m;
+                m = b.DensityRatio.CompareTo(a.DensityRatio);
+                if (m != 0) return m;
+                m = b.PixelBits.CompareTo(a.PixelBits);
+                if (m != 0) return m;
+                return b.Bytes.CompareTo(a.Bytes);
+            }
+            int c = CompareField(a, b, primaryField);
+            if (direction == ListSortDirection.Descending) c = -c;
+            if (c != 0) return c;
+            return b.Bytes.CompareTo(a.Bytes);
+        }
+
+        static int CompareField(Media a, Media b, string field)
+        {
+            switch (field)
+            {
+                case "Name": return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+                case "Bytes": return a.Bytes.CompareTo(b.Bytes);
+                case "BitsPerSecond": return a.BitsPerSecond.CompareTo(b.BitsPerSecond);
+                case "PixelBits": return a.PixelBits.CompareTo(b.PixelBits);
+                case "DensityRatio": return a.DensityRatio.CompareTo(b.DensityRatio);
+                case "ReviewOrder": return a.ReviewOrder.CompareTo(b.ReviewOrder);
+                case "After": return a.After.CompareTo(b.After);
+                case "Ratio": return a.Ratio.CompareTo(b.Ratio);
+                case "Status": return a.Status.CompareTo(b.Status);
+                default: return a.Bytes.CompareTo(b.Bytes);
+            }
+        }
+    }
+
     internal sealed partial class MainWindow
     {
         // Selection is local to the visible rows of each medium. Checked photos
@@ -47,16 +100,34 @@ namespace LightPress
         void SortMetadata(bool video)
         {
             string field = video ? "BitsPerSecond" : "DensityRatio";
-            using (view.DeferRefresh())
-            {
-                view.SortDescriptions.Clear();
-                if (!video) view.SortDescriptions.Add(new SortDescription("UnusuallyLarge", ListSortDirection.Descending));
-                view.SortDescriptions.Add(new SortDescription(field, ListSortDirection.Descending));
-                if (!video) view.SortDescriptions.Add(new SortDescription("PixelBits", ListSortDirection.Descending));
-                view.SortDescriptions.Add(new SortDescription("Bytes", ListSortDirection.Descending));
-            }
+            view.SortDescriptions.Clear();
+            view.CustomSort = new FastMediaComparer(field, ListSortDirection.Descending, !video);
             foreach (DataGridColumn col in table.Columns)
                 col.SortDirection = col.SortMemberPath == field ? (ListSortDirection?)ListSortDirection.Descending : null;
+        }
+
+        internal void InvokeTableSortingForTest(DataGridColumn col)
+        {
+            OnTableSorting(table, new DataGridSortingEventArgs(col));
+        }
+
+        internal bool HasCustomSortForTest()
+        {
+            return view != null && view.CustomSort is FastMediaComparer && view.SortDescriptions.Count == 0;
+        }
+
+        void OnTableSorting(object sender, DataGridSortingEventArgs e)
+        {
+            if (view == null || string.IsNullOrEmpty(e.Column.SortMemberPath)) return;
+            e.Handled = true;
+            var col = e.Column;
+            var nextDir = col.SortDirection == ListSortDirection.Descending
+                ? ListSortDirection.Ascending
+                : ListSortDirection.Descending;
+            foreach (DataGridColumn other in table.Columns) other.SortDirection = null;
+            col.SortDirection = nextDir;
+            view.SortDescriptions.Clear();
+            view.CustomSort = new FastMediaComparer(col.SortMemberPath, nextDir, false);
         }
 
         sealed class MetadataResult
@@ -80,55 +151,87 @@ namespace LightPress
             string operation = video ? "读取码率" : "图片初筛";
             var token = Begin(operation + "  0 / " + items.Count.ToString("N0"), false);
             var queue = new ConcurrentQueue<MetadataResult>();
-            var timer = Stopwatch.StartNew();
             int finished = 0, failed = 0;
+            int cacheDirty = 0;
             string error = null;
 
-            // Apply property changes in batches. Posting an event for every image
-            // can otherwise fill the dispatcher faster than the table can redraw.
-            Action flush = () => {
+            // Zero-lock async UI drain: background workers enqueue silently and never
+            // block on Dispatcher.Invoke. A single view refresh happens at completion.
+            Action drain = () => {
                 MetadataResult result;
                 while (queue.TryDequeue(out result))
                 {
-                    if (video) result.Row.SetFacts(result.Video, result.Error);
-                    else result.Row.SetPicture(result.Photo, result.Error);
+                    if (video) result.Row.SetFactsSilent(result.Video, result.Error);
+                    else result.Row.SetPictureSilent(result.Photo, result.Error);
                     finished++;
                     if (result.Error != null) failed++;
                 }
                 Find<ProgressBar>("Progress").Value = (double)finished / items.Count;
                 Activity(string.Format("{0}  {1:N0} / {2:N0}", operation, finished, items.Count));
             };
+            var uiTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
+            uiTimer.Tick += (s, e) => drain();
+            uiTimer.Start();
+
             try
             {
-                var options = new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token };
+                int dop = Math.Max(1, Math.Min(Environment.ProcessorCount, 12));
+                var options = new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = token };
                 await Task.Run(() => Parallel.ForEach(items, options, row => {
                     var result = new MetadataResult { Row = row };
                     try
                     {
-                        if (video ? row.Facts != null : row.Picture != null) Processor.CheckSource(row);
-                        if (video) result.Video = row.Facts ?? encoder.ReadFacts(row, token);
-                        else result.Photo = row.Picture ?? PhotoFacts.Read(row, token);
+                        if (video)
+                        {
+                            if (row.Facts != null)
+                            {
+                                Processor.CheckSource(row);
+                                result.Video = row.Facts;
+                            }
+                            else
+                            {
+                                Processor.CheckSource(row);
+                                VideoFacts cached;
+                                if (resultCache.TryGetVideoFacts(row, out cached))
+                                {
+                                    result.Video = cached;
+                                }
+                                else
+                                {
+                                    bool usedFallback;
+                                    result.Video = encoder.ReadFacts(row, token, out usedFallback);
+                                    if (usedFallback && result.Video != null)
+                                    {
+                                        resultCache.PutVideoFacts(row, result.Video);
+                                        Interlocked.Exchange(ref cacheDirty, 1);
+                                    }
+                                }
+                            }
+                        }
+                        else
+                        {
+                            if (row.Picture != null)
+                            {
+                                Processor.CheckSource(row);
+                                result.Photo = row.Picture;
+                            }
+                            else result.Photo = PhotoFacts.Read(row, token);
+                        }
                     }
                     catch (OperationCanceledException) { throw; }
                     catch (Exception ex) { result.Error = ex.Message; }
                     queue.Enqueue(result);
-                    lock (timer)
-                    {
-                        if (timer.ElapsedMilliseconds >= 120 || queue.Count >= 256)
-                        {
-                            Window.Dispatcher.Invoke(flush);
-                            timer.Restart();
-                        }
-                    }
                 }));
             }
             catch (OperationCanceledException) { }
             catch (Exception ex) { error = ex.GetBaseException().Message; }
             finally
             {
-                flush();
-                if (!video) PhotoComparison.Group(rows);
+                uiTimer.Stop();
+                drain();
+                if (!video) PhotoComparison.Group(rows, true);
                 SortMetadata(video);
+                if (cacheDirty != 0) ThreadPool.QueueUserWorkItem(state => resultCache.Save());
                 string message = (token.IsCancellationRequested ? "已停止  ·  " : "") +
                     string.Format("{0}  {1:N0} / {2:N0} {3}", operation, finished - failed, items.Count,
                         video ? "个视频" : "张图片");
@@ -146,7 +249,7 @@ namespace LightPress
                     message += "  ·  同组偏大 " + large.ToString("N0") + " 张";
                     if (smallGroup > 0) message += "  ·  样本不足 " + smallGroup.ToString("N0") + " 张";
                 }
-                Finish(error == null ? message : "读取中断：" + error);
+                Finish(error == null ? message : "读取中断：" + error, true);
                 if (!closeAfterStop && view.Count != 0) table.ScrollIntoView(view.GetItemAt(0));
             }
         }

@@ -48,7 +48,7 @@ namespace LightPress
                     if (item.Video)
                     {
                         var cadence = new CadenceProbe();
-                        result.Video = tools.ReadFacts(item, token);
+                        result.Video = item.Facts ?? tools.ReadFacts(item, token);
                         tools.Sample(path, result.Video, spatial, cadence, token);
                         result.Alternating = cadence.Alternating;
                         report.AppendLine(cadence.Report());
@@ -97,25 +97,97 @@ namespace LightPress
                 report.AppendLine("超过 8,000 万像素，仅支持分析，试压和保存会跳过。");
             const int side = DetailProbe.Side;
             if (Math.Min(w, h) < 3 * side) return;
-            // Read only native crops. Premultiplied values are composited over
-            // white, matching the JPEG copy mode even for fully transparent pixels.
-            var bgra = new FormatConvertedBitmap(frame, PixelFormats.Pbgra32, null, 0);
-            var buffer = new byte[side * side * 4];
-            var gray = new byte[side * side];
-            for (int j = 0; j < 3; j++)
-            for (int i = 0; i < 3; i++)
+
+            // Single-decode path for <= 24 MP images avoids 9 redundant full decodes.
+            // Strip-decode path for > 24 MP images reads only 3 horizontal bands (low RAM).
+            BitmapSource source = frame;
+            if (pixels <= 24000000)
             {
-                token.ThrowIfCancellationRequested();
-                int x = (2 * i + 1) * w / 6 - side / 2;
-                int y = (2 * j + 1) * h / 6 - side / 2;
-                bgra.CopyPixels(new Int32Rect(x, y, side, side), buffer, side * 4, 0);
-                for (int p = 0; p < gray.Length; p++)
+                stream.Position = 0;
+                source = Photo.ReadFrame(stream, BitmapCacheOption.OnLoad, token);
+            }
+            var fmt = source.Format;
+            int mode; // 0=Pbgra32(white matte), 1=Bgr24, 2=Bgr32, 3=Rgb24, 4=Gray8
+            int bpp;
+            if (fmt == PixelFormats.Bgr24) { mode = 1; bpp = 3; }
+            else if (fmt == PixelFormats.Bgr32) { mode = 2; bpp = 4; }
+            else if (fmt == PixelFormats.Rgb24) { mode = 3; bpp = 3; }
+            else if (fmt == PixelFormats.Gray8) { mode = 4; bpp = 1; }
+            else
+            {
+                // Premultiplied values are composited over white, matching the JPEG copy mode.
+                source = new FormatConvertedBitmap(source, PixelFormats.Pbgra32, null, 0);
+                mode = 0;
+                bpp = 4;
+            }
+
+            var gray = new byte[side * side];
+            if (pixels <= 24000000)
+            {
+                var buffer = new byte[side * side * bpp];
+                int stride = side * bpp;
+                for (int j = 0; j < 3; j++)
+                for (int i = 0; i < 3; i++)
                 {
-                    int k = p * 4;
-                    int luma = (29 * buffer[k] + 150 * buffer[k+1] + 77 * buffer[k+2] + 128) >> 8;
-                    gray[p] = (byte)Math.Min(255, luma + 255 - buffer[k+3]);
+                    token.ThrowIfCancellationRequested();
+                    int x = (2 * i + 1) * w / 6 - side / 2;
+                    int y = (2 * j + 1) * h / 6 - side / 2;
+                    source.CopyPixels(new Int32Rect(x, y, side, side), buffer, stride, 0);
+                    ToLuma(buffer, stride, 0, mode, bpp, side, gray);
+                    probe.Add(gray, token);
                 }
-                probe.Add(gray, token);
+            }
+            else
+            {
+                int stripStride = w * bpp;
+                var strip = new byte[stripStride * side];
+                for (int j = 0; j < 3; j++)
+                {
+                    token.ThrowIfCancellationRequested();
+                    int y = (2 * j + 1) * h / 6 - side / 2;
+                    source.CopyPixels(new Int32Rect(0, y, w, side), strip, stripStride, 0);
+                    for (int i = 0; i < 3; i++)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        int x = (2 * i + 1) * w / 6 - side / 2;
+                        ToLuma(strip, stripStride, x * bpp, mode, bpp, side, gray);
+                        probe.Add(gray, token);
+                    }
+                }
+            }
+        }
+
+        static void ToLuma(byte[] src, int srcStride, int xByteOffset, int mode, int bpp, int side, byte[] gray)
+        {
+            int dst = 0;
+            if (mode == 4)
+            {
+                for (int row = 0; row < side; row++)
+                {
+                    Buffer.BlockCopy(src, row * srcStride + xByteOffset, gray, dst, side);
+                    dst += side;
+                }
+                return;
+            }
+            for (int row = 0; row < side; row++)
+            {
+                int k = row * srcStride + xByteOffset;
+                for (int col = 0; col < side; col++, k += bpp, dst++)
+                {
+                    if (mode == 0)
+                    {
+                        int luma = (29 * src[k] + 150 * src[k + 1] + 77 * src[k + 2] + 128) >> 8;
+                        gray[dst] = (byte)Math.Min(255, luma + 255 - src[k + 3]);
+                    }
+                    else if (mode == 3)
+                    {
+                        gray[dst] = (byte)((29 * src[k + 2] + 150 * src[k + 1] + 77 * src[k] + 128) >> 8);
+                    }
+                    else
+                    {
+                        gray[dst] = (byte)((29 * src[k] + 150 * src[k + 1] + 77 * src[k + 2] + 128) >> 8);
+                    }
+                }
             }
         }
 
