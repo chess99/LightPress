@@ -367,10 +367,13 @@
                   <RadioButton x:Name="All" GroupName="Type" Content="全部" MinWidth="58" IsChecked="True"/>
                   <RadioButton x:Name="PhotoFilter" GroupName="Type" Content="图片" MinWidth="58"/>
                   <RadioButton x:Name="VideoFilter" GroupName="Type" Content="视频" MinWidth="58"/>
+                  <RadioButton x:Name="ReviewFilter" GroupName="Type" Content="待复核" MinWidth="67" Visibility="Collapsed" ToolTip="抽样发现缩放、量化或重帧线索的未完成文件"/>
                   <RadioButton x:Name="GoodFilter" GroupName="Type" Content="可省 ≥5%" MinWidth="78" ToolTip="试压后预计可节省至少 5% 的文件"/>
                   <RadioButton x:Name="DoneFilter" GroupName="Type" Content="已完成" MinWidth="72"/>
                 </StackPanel>
               </Border>
+              <Button x:Name="PickReview" Style="{StaticResource Flat}" HorizontalAlignment="Right" Content="只选待复核项" Visibility="Collapsed"
+                      ToolTip="清除其他勾选，只选当前列表中有分析线索的文件"/>
               <Button x:Name="Recommend" Style="{StaticResource Flat}" HorizontalAlignment="Right" Content="只选可省 ≥5% 的文件"
                       ToolTip="仅勾选当前列表中试压后预计可节省至少 5% 的文件"/>
             </Grid>
@@ -392,7 +395,7 @@
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Header="文件名" Width="*" MinWidth="195" SortMemberPath="Name">
+                <DataGridTemplateColumn Header="文件名" Width="*" MinWidth="150" SortMemberPath="Name">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
                       <Grid Margin="0,0,16,0">
@@ -418,6 +421,28 @@
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="原大小" Binding="{Binding Size}" SortMemberPath="Bytes" Width="82" ElementStyle="{StaticResource CellText}"/>
                 <DataGridTextColumn Header="码率 Mb/s" Binding="{Binding Rate}" SortMemberPath="BitsPerSecond" Width="91" ElementStyle="{StaticResource CellText}" Visibility="Collapsed"/>
+                <DataGridTemplateColumn Header="分析结果" SortMemberPath="ReviewOrder" Width="95" MinWidth="76" Visibility="Collapsed">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <Grid>
+                        <Button x:Name="Finding" Tag="Finding" Content="{Binding Analysis.Label}" ToolTip="查看分析报告"
+                                Style="{StaticResource Flat}" FontSize="12" HorizontalAlignment="Left"
+                                Foreground="{StaticResource Sub}" Padding="5,0" Margin="-5,0,0,0"/>
+                        <TextBlock x:Name="NotChecked" Text="—" Foreground="{StaticResource Sub}" Visibility="Collapsed"/>
+                      </Grid>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Analysis}" Value="{x:Null}">
+                          <Setter TargetName="Finding" Property="Visibility" Value="Collapsed"/>
+                          <Setter TargetName="NotChecked" Property="Visibility" Value="Visible"/>
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding ForReview}" Value="True">
+                          <Setter TargetName="Finding" Property="Foreground" Value="#93511D"/>
+                          <Setter TargetName="Finding" Property="Background" Value="#FFF1DD"/>
+                        </DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
                 <DataGridTextColumn Header="压缩后" Binding="{Binding NewSize}" SortMemberPath="After" Width="90" ElementStyle="{StaticResource CellText}"/>
                 <DataGridTemplateColumn Header="节省" SortMemberPath="Ratio" Width="62">
                   <DataGridTemplateColumn.CellTemplate>
@@ -444,7 +469,7 @@
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
-                <DataGridTemplateColumn Width="40" CanUserSort="False">
+                <DataGridTemplateColumn Width="40" MinWidth="34" CanUserSort="False">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
                       <Button Tag="Details" ToolTip="查看详情与文件位置" Style="{StaticResource Flat}" Padding="0" Width="31" HorizontalAlignment="Left"
@@ -513,6 +538,8 @@
               <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="21,17">
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="Inspect" Content="冗余分析" IsEnabled="False" MinWidth="97" Height="41" Margin="0,0,10,0"
+                            ToolTip="只读抽样勾选项，检查缩放、JPEG 量化和视频重帧线索。"/>
                     <Button x:Name="Trial" Content="试压所选" IsEnabled="False" MinWidth="102" Height="41"
                             ToolTip="不保存文件。超过 30 秒的视频抽取三段估算大小。"/>
                     <Button x:Name="Compress" Style="{StaticResource Primary}" IsEnabled="False" Margin="10,0,0,0" Width="127" Height="41">

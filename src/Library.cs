@@ -25,11 +25,17 @@ namespace LightPress
         public readonly long BitsPerSecond;
         public readonly bool Total;
         public readonly string Format;
+        public readonly int Width, Height;
+        public readonly double Seconds, Fps;
 
         public VideoFacts(long rate, bool total, string codec, int width, int height, double seconds, double fps)
         {
             BitsPerSecond = rate;
             Total = total;
+            Width = width;
+            Height = height;
+            Seconds = seconds;
+            Fps = fps;
             var time = TimeSpan.FromSeconds(seconds);
             string duration = (int)time.TotalHours > 0 ? ((int)time.TotalHours) + ":" + time.ToString(@"mm\:ss") :
                 time.ToString(@"mm\:ss");
@@ -66,7 +72,13 @@ namespace LightPress
         public string ProbeError { get; private set; }
         public long BitsPerSecond { get { return Facts == null ? 0 : Facts.BitsPerSecond; } }
         public string Rate { get { return Facts != null ? Facts.Rate : (ProbeError == null ? "—" : "读取失败"); } }
-        public string Subtitle { get { return Facts == null ? Folder : Facts.Format; } }
+        public Inspection Analysis { get; private set; }
+        public bool ForReview { get { return Analysis != null && Analysis.Review; } }
+        public int ReviewOrder { get { return Analysis == null ? 0 : ForReview ? 3 : Analysis.Failure == null ? 2 : 1; } }
+        public string Subtitle
+        {
+            get { return Facts != null ? Facts.Format : Analysis != null && Analysis.PhotoInfo != null ? Analysis.PhotoInfo : Folder; }
+        }
         public string Details
         {
             get
@@ -74,7 +86,8 @@ namespace LightPress
                 string meta = Facts != null ? "\n" + Facts.Format + "\n" + (Facts.Total ?
                     "未提供视频轨码率，按文件大小和时长估算总码率（含音频）" : "视频轨平均码率") + "  " + Rate + " Mb/s" :
                     (ProbeError == null ? "" : "\n码率读取失败  " + ProbeError);
-                return Source + meta + (Detail == Source ? "" : "\n" + Detail);
+                return Source + meta + (Analysis == null ? "" : "\n冗余分析   ·   " + Analysis.Label) +
+                    (Detail == Source ? "" : "\n" + Detail);
             }
         }
         public string Output { get; private set; }
@@ -142,6 +155,13 @@ namespace LightPress
         {
             Facts = facts;
             ProbeError = error;
+            Notify("");
+        }
+
+        public void SetAnalysis(Inspection result)
+        {
+            Analysis = result;
+            if (result.Video != null) { Facts = result.Video; ProbeError = null; }
             Notify("");
         }
 

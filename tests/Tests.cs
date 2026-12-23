@@ -36,6 +36,10 @@ namespace LightPress
                     var row = new Media(Path.Combine(folder, names[i]), i < 2, size, DateTime.UtcNow);
                     if (i == 0) row.SetFacts(new VideoFacts(46812000, false, "H264", 3840, 2160, 241, 30));
                     if (i == 1) row.SetFacts(new VideoFacts(25170000, true, "H264", 1920, 1080, 231, 60));
+                    if (i < 4) row.SetAnalysis(new Inspection {
+                        Alternating = i == 1, Similar = i == 2, Enough = true,
+                        PhotoInfo = i == 2 ? "6000×4000 · 24 MP · 15.73 bpp" : i == 3 ? "8640×5760 · 49.77 MP · 5.39 bpp" : null
+                    });
                     row.Chosen = i < 3;
                     if (i == 3) row.Update(State.LittleGain, "收益低", size * 98 / 100);
                     else if (i < 3) row.Update(State.Recommended, "可压缩", size * (58 - i * 7) / 100, i < 2);
@@ -74,6 +78,11 @@ namespace LightPress
         static void Shot(MainWindow win, string name, int w = 1200, int h = 764)
         {
             var element = win.Find<Border>("Root");
+            Render(element, name, w, h);
+        }
+
+        static void Render(FrameworkElement element, string name, int w, int h)
+        {
             var size = new Size(w, h);
             element.Measure(size);
             element.Arrange(new Rect(size));

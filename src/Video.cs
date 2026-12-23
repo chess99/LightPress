@@ -81,7 +81,8 @@ namespace LightPress
         static string Quote(string path) { return "\"" + path + "\""; }
         static string Seconds(double value) { return value.ToString("0.###", Invariant); }
 
-        static string Execute(string exe, string args, CancellationToken token, Action<string> onLine = null)
+        static string Execute(string exe, string args, CancellationToken token, Action<string> onLine = null,
+                              MemoryStream binary = null)
         {
             token.ThrowIfCancellationRequested();
             var start = new ProcessStartInfo(exe, args) {
@@ -104,11 +105,15 @@ namespace LightPress
                 }))
                 {
                     var output = new StringBuilder();
-                    string line;
-                    while ((line = child.StandardOutput.ReadLine()) != null)
+                    if (binary != null) child.StandardOutput.BaseStream.CopyTo(binary);
+                    else
                     {
-                        if (onLine != null) onLine(line);
-                        else if (output.Length < 1024 * 1024) output.AppendLine(line);
+                        string line;
+                        while ((line = child.StandardOutput.ReadLine()) != null)
+                        {
+                            if (onLine != null) onLine(line);
+                            else if (output.Length < 1024 * 1024) output.AppendLine(line);
+                        }
                     }
                     child.WaitForExit();
                     token.ThrowIfCancellationRequested();
@@ -210,6 +215,78 @@ namespace LightPress
                 double.TryParse(fps[1], NumberStyles.Integer, Invariant, out den) && den > 0 ? num / den : 0;
             return new VideoFacts(rate, total, track.codec_name, swap ? track.height : track.width,
                 swap ? track.width : track.height, info.Duration, frames);
+        }
+
+        // One seek per segment. Pack three native crops and one downscaled motion
+        // sample in the same gray frame. No full-resolution raw output on disk.
+        internal void Sample(string path, VideoFacts facts, DetailProbe detail, CadenceProbe cadence,
+                             CancellationToken token)
+        {
+            if (ffmpeg == null) throw new Skip("分析视频需要本机的 ffmpeg.exe 和 ffprobe.exe。");
+            const int side = DetailProbe.Side;
+            bool spatial = Math.Min(facts.Width, facts.Height) >= side * 3;
+            bool temporal = facts.Fps >= 24 && facts.Seconds >= 96 / facts.Fps;
+            if (!spatial && !temporal) return;
+            int count = temporal ? 24 : 1;
+            int stride = side * (spatial ? 4 : 1), size = stride * side;
+            var tile = new byte[side * side];
+            for (int part = 0; part < 3; part++)
+            {
+                token.ThrowIfCancellationRequested();
+                double t = facts.Seconds * (.15 + part * .35) - (temporal ? 12 / facts.Fps : 0);
+                var graph = new StringBuilder();
+                if (spatial)
+                {
+                    graph.Append("[0:v:0]split=4[c0][c1][c2][small];");
+                    for (int i = 0; i < 3; i++)
+                    {
+                        int x = facts.Width * (2 * i + 1) / 6 - side / 2;
+                        int y = facts.Height * (2 * ((i + part) % 3) + 1) / 6 - side / 2;
+                        graph.AppendFormat(Invariant, "[c{0}]crop={1}:{1}:{2}:{3}[r{0}];", i, side, x, y);
+                    }
+                }
+                graph.Append(spatial ? "[small]" : "[0:v:0]");
+                graph.AppendFormat(Invariant, "scale={0}:{0}:flags=area", side);
+                if (spatial) graph.Append("[s];[r0][r1][r2][s]hstack=inputs=4:shortest=1");
+                graph.Append(",format=gray[out]");
+                string args = Cli + Input + " -threads 2 -ss " + Seconds(t) + " -i " + Quote(path) +
+                    " -filter_complex_threads 1 -filter_complex " + Quote(graph.ToString()) +
+                    " -map \"[out]\" -frames:v " + count + " -fps_mode passthrough -threads:v 1 -f rawvideo pipe:1";
+                using (var packet = new MemoryStream(count * size))
+                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(25));
+                    try { Execute(ffmpeg, args, timeout.Token, null, packet); }
+                    catch (OperationCanceledException)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        throw new TimeoutException("视频抽帧超时。");
+                    }
+                    if (packet.Length % size != 0 || packet.Length > count * size)
+                        throw new InvalidDataException("视频抽帧尺寸异常。");
+                    int frames = (int)packet.Length / size;
+                    if (frames == 0) continue;
+                    byte[] data = packet.GetBuffer();
+                    if (spatial)
+                        for (int col = 0; col < 3; col++)
+                        {
+                            for (int y = 0; y < side; y++)
+                                Buffer.BlockCopy(data, y * stride + col * side, tile, y * side, side);
+                            detail.Add(tile, token);
+                        }
+                    if (temporal)
+                    {
+                        var thumbnails = new byte[frames][];
+                        for (int n = 0; n < frames; n++)
+                        {
+                            thumbnails[n] = new byte[side * side];
+                            for (int y = 0; y < side; y++)
+                                Buffer.BlockCopy(data, n * size + (y+1) * stride - side, thumbnails[n], y * side, side);
+                        }
+                        cadence.Add(thumbnails);
+                    }
+                }
+            }
         }
 
         static Action<string> Progress(double duration, double start, double span, string stage,

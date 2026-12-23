@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("轻压")]
 [assembly: AssemblyProduct("LightPress")]
-[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 [assembly: AssemblyCopyright("Copyright © 2026 chess99 and LightPress contributors · MIT")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -73,6 +73,36 @@ namespace LightPress
         static Brush Color(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
         void Notice(string message) { MessageBox.Show(Window, message, "轻压", MessageBoxButton.OK, MessageBoxImage.Information); }
 
+        internal Window AnalysisDialog(Media row)
+        {
+            Window dialog;
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("Review.xaml"))
+                dialog = (Window)XamlReader.Load(stream);
+            var finding = row.Analysis;
+            dialog.Icon = Window.Icon;
+            dialog.DataContext = new {
+                FileName = row.Name, Metadata = row.Size + "   ·   " + row.Subtitle,
+                InfoTip = row.Video ? row.Source : "图片 bpp 按文件位数除以像素总数计算",
+                TagColor = finding.Review ? "#FFF1DD" : "#F1F1F4", TagText = finding.Review ? "#93511D" : "#555465",
+                Label = finding.Label, Explanation = finding.Report, Detail = finding.Detail,
+                Scores = finding.Comparisons,
+                ScoreVisibility = finding.Comparisons == null ? Visibility.Collapsed : Visibility.Visible,
+                EvidenceVisibility = finding.Failure == null ? Visibility.Visible : Visibility.Collapsed
+            };
+            dialog.PreviewKeyDown += (s,e) => { if (e.Key == Key.Escape) dialog.Close(); };
+            return dialog;
+        }
+
+        void ShowAnalysis(Media row)
+        {
+            if (row.Analysis == null) return;
+            var dialog = AnalysisDialog(row);
+            dialog.Owner = Window;
+            dialog.MaxHeight = Math.Min(SystemParameters.WorkArea.Height, Window.ActualHeight);
+            dialog.MaxWidth = Math.Min(SystemParameters.WorkArea.Width, Window.ActualWidth);
+            dialog.ShowDialog();
+        }
+
         void ShowText(string title, string message)
         {
             var panel = new TextBox { Text = message, TextWrapping = TextWrapping.Wrap, IsReadOnly = true,
@@ -112,9 +142,10 @@ namespace LightPress
                 Find<Border>("Root").Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + 4) : new Thickness(0);
             };
             Window.Closing += OnClosing;
-            Btn("Help").Click += (s, e) => ShowText("轻压 1.1   ·   使用说明",
+            Btn("Help").Click += (s, e) => ShowText("轻压 1.2   ·   使用说明",
                 "扫描\n选择磁盘或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
+                "冗余分析\n勾选文件后只读抽样。点击分析结果查看缩放对比、JPEG 量化或规律重帧线索。「待复核」用于挑选试压对象，不能据此确定原始规格。\n\n" +
                 "试压\n勾选文件后试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
                 "保存\nJPG 质量越高，文件通常越大。透明区域转为白底，覆盖模式会跳过透明图片。图片元数据可能丢失。视频保持分辨率，音频直接复制。\n\n" +
                 "同名、没有变小或校验失败时不替换原件。覆盖会保留「压缩前备份」，清理备份前仍占空间。点击行尾的 ··· 查看文件位置。\n\n" +
@@ -140,6 +171,7 @@ namespace LightPress
             Btn("Scan").Click += async (s, e) => await Scan();
             Btn("Stop").Click += (s, e) => Stop();
             Btn("Trial").Click += async (s, e) => await Process(true);
+            Btn("Inspect").Click += async (s, e) => await Inspect();
             Btn("Rates").Click += async (s, e) => await ReadRates();
             Btn("Report").Click += (s, e) => ShowText("轻压   ·   扫描明细", ScanReport());
             Btn("Reset").Click += (s, e) => ResetFilters();
@@ -162,6 +194,7 @@ namespace LightPress
             ApplyLimits();
             Btn("Compress").Click += async (s, e) => await Process(false);
             Btn("Recommend").Click += (s, e) => SelectRows(false, true);
+            Btn("PickReview").Click += (s, e) => SelectRows(false, false, true);
             allCheck.Click += (s, e) => SelectRows(allCheck.IsChecked == true, false);
             Find<CheckBox>("Overwrite").Click += (s, e) => {
                 bool replace = On("Overwrite");
@@ -171,7 +204,7 @@ namespace LightPress
             };
             foreach (var q in new[] { "Q80", "Q90", "Q95" })
                 Find<RadioButton>(q).Checked += (s, e) => InvalidateTrials(false);
-            string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter" };
+            string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter" };
             foreach (string tab in tabs)
                 Find<RadioButton>(tab).Checked += (s, e) => {
                     filter = Array.IndexOf(tabs, ((RadioButton)s).Name);
@@ -201,6 +234,7 @@ namespace LightPress
             table.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => {
                 var button = e.OriginalSource as Button;
                 if (button != null && (string)button.Tag == "Details") Details(button, (Media)button.DataContext);
+                if (button != null && (string)button.Tag == "Finding") ShowAnalysis((Media)button.DataContext);
             }));
         }
 
@@ -309,6 +343,12 @@ namespace LightPress
                 FontFamily = Window.FontFamily, FontSize = 13 };
             menu.Items.Add(new MenuItem { Header = "查看详情" });
             ((MenuItem)menu.Items[0]).Click += (s, e) => ShowText(row.Name, row.Details);
+            if (row.Analysis != null)
+            {
+                var findings = new MenuItem { Header = "查看分析报告" };
+                findings.Click += (s, e) => ShowAnalysis(row);
+                menu.Items.Add(findings);
+            }
             foreach (string path in new[] { row.Output, row.Backup, row.Source })
             {
                 if (path == null || (path == row.Source && row.Backup != null)) continue;

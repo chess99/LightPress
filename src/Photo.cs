@@ -31,7 +31,7 @@ namespace LightPress
             input.Position = 0;
         }
 
-        static int Orientation(BitmapMetadata metadata)
+        internal static int Orientation(BitmapMetadata metadata)
         {
             if (metadata != null)
             {
@@ -84,15 +84,14 @@ namespace LightPress
             return BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, pixels, w * 4);
         }
 
-        internal static long Convert(Stream source, string output, int quality, bool replace,
-                                     CancellationToken token, out string note)
+        internal static BitmapFrame ReadFrame(Stream source, BitmapCacheOption cache)
         {
             CheckAnimation(source);
             BitmapDecoder decoder;
             try
             {
                 decoder = BitmapDecoder.Create(source, BitmapCreateOptions.PreservePixelFormat |
-                    BitmapCreateOptions.IgnoreImageCache, BitmapCacheOption.OnDemand);
+                    BitmapCreateOptions.IgnoreImageCache, cache);
             }
             catch (NotSupportedException)
             {
@@ -100,7 +99,13 @@ namespace LightPress
             }
             if (decoder.Frames.Count != 1 || decoder is GifBitmapDecoder)
                 throw new Skip("跳过动图或多页图片。");
-            BitmapFrame frame = decoder.Frames[0];
+            return decoder.Frames[0];
+        }
+
+        internal static long Convert(Stream source, string output, int quality, bool replace,
+                                     CancellationToken token, out string note)
+        {
+            BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand);
             if ((long)frame.PixelWidth * frame.PixelHeight > 80000000 ||
                 frame.PixelWidth > 65535 || frame.PixelHeight > 65535)
                 throw new Skip("图片超出 8,000 万像素或 JPG 尺寸限制。");

@@ -57,7 +57,8 @@ namespace LightPress
             var row = (Media)obj;
             if (!row.Meets(minPhoto, minVideo)) return false;
             if ((filter == 1 && row.Video) || (filter == 2 && !row.Video) ||
-                (filter == 3 && row.Status != State.Recommended) || (filter == 4 && row.Status != State.Saved))
+                (filter == 3 && row.Status != State.Recommended) || (filter == 4 && row.Status != State.Saved) ||
+                (filter == 5 && (!row.CanSelect || !row.ForReview)))
                 return false;
             return query.Length == 0 || row.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
         }
@@ -97,13 +98,14 @@ namespace LightPress
             if (!updating && !Busy && args.PropertyName == "Chosen") Totals();
         }
 
-        internal void SelectRows(bool choose, bool recommended)
+        internal void SelectRows(bool choose, bool recommended, bool review = false)
         {
             if (Busy || view == null) return;
             updating = true;
             foreach (Media row in rows)
             {
-                if (recommended) row.Chosen = row.Status == State.Recommended && Matches(row);
+                if (review) row.Chosen = row.ForReview && Matches(row);
+                else if (recommended) row.Chosen = row.Status == State.Recommended && Matches(row);
                 else if (Matches(row)) row.Chosen = choose;
             }
             updating = false;
@@ -128,13 +130,18 @@ namespace LightPress
             if (view == null) return;
             int chosen = 0, visible = 0, available = 0, tested = 0, good = 0, done = 0;
             int videos = 0, chosenVideos = 0, withRate = 0, sizeMatches = 0;
+            int flagged = 0;
+            bool hasAnalysis = false, hasSizes = false;
             long bytes = 0, saved = 0;
             foreach (Media row in rows)
             {
                 if (row.Status == State.Saved) done++;
+                if (row.Analysis != null) hasAnalysis = true;
                 if (row.Meets(minPhoto, minVideo)) sizeMatches++;
                 if (Matches(row))
                 {
+                    if (row.ForReview && row.CanSelect) flagged++;
+                    if (row.After > 0) hasSizes = true;
                     if (row.Video)
                     {
                         if (row.Facts != null || row.ProbeError != null) withRate++;
@@ -165,11 +172,16 @@ namespace LightPress
             Btn("Rates").ToolTip = chosenVideos > 0 ? "读取当前列表勾选的 " + chosenVideos + " 个视频，按码率排序" :
                 "读取当前列表的 " + videos + " 个视频，按码率排序。可先勾选部分视频。";
             table.Columns[3].Visibility = withRate > 0 || filter == 2 ? Visibility.Visible : Visibility.Collapsed;
+            Show("ReviewFilter", hasAnalysis);
+            table.Columns[4].Visibility = hasAnalysis ? Visibility.Visible : Visibility.Collapsed;
+            table.Columns[5].Visibility = table.Columns[6].Visibility =
+                !hasAnalysis || hasSizes ? Visibility.Visible : Visibility.Collapsed;
             Show("NoMatches", rows.Count > 0 && view.Count == 0);
             Text("NoMatches").Text = sizeMatches == 0 ? "当前类型或大小条件下没有结果，点击「显示全部」可清除筛选" :
                 query.Length > 0 ? "没有找到匹配的文件，试试其他关键词" :
                 filter == 3 ? "试压后，预计节省至少 5% 的文件会显示在这里" :
-                filter == 4 ? "压缩完成的文件会显示在这里" : "当前扫描结果中没有这类文件";
+                filter == 4 ? "压缩完成的文件会显示在这里" :
+                filter == 5 ? "当前列表没有待复核的项目" : "当前扫描结果中没有这类文件";
             allCheck.IsEnabled = available != 0;
             allCheck.IsChecked = visible == 0 ? (bool?)false : (visible == available ? (bool?)true : null);
             Text("Selection").Text = "已选 " + chosen.ToString("N0") + " 项  ·  " + Display.Size(bytes) +
@@ -177,8 +189,11 @@ namespace LightPress
             Text("Summary").Text = tested > 0 ? "预计减小 " + Display.Size(saved) +
                 (tested == chosen ? "" : "  ·  已试压 " + tested + " 项") :
                 (done > 0 && chosen == 0 ? "点击行尾的 ··· 查看文件位置" : "勾选后可试压，或直接压缩");
-            Show("Recommend", good > 0);
+            bool prioritizeReview = flagged > 0 && (good == 0 || filter == 5);
+            Show("PickReview", prioritizeReview);
+            Show("Recommend", good > 0 && !prioritizeReview);
             SetEnabled("Recommend", good > 0 && !Busy);
+            SetEnabled("Inspect", chosen > 0 && !Busy);
             SetEnabled("Trial", chosen > 0 && !Busy);
             SetEnabled("Compress", chosen > 0 && !Busy);
         }
@@ -200,6 +215,7 @@ namespace LightPress
             Show("Report", false);
             Show("Reset", false);
             SetEnabled("Table", false);
+            SetEnabled("Inspect", false);
             SetEnabled("Trial", false);
             SetEnabled("Compress", false);
             Show("Activity", true);
@@ -361,6 +377,41 @@ namespace LightPress
             }
         }
 
+        internal async Task Inspect()
+        {
+            if (Busy || view == null) return;
+            var items = rows.Where(x => x.Chosen).ToList();
+            if (items.Count == 0) return;
+            var token = Begin("正在抽样…", false);
+            int completed = 0, review = 0, failed = 0;
+            string message = "";
+            try
+            {
+                table.Columns[4].Visibility = Visibility.Visible;
+                foreach (Media row in items)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Activity("冗余分析  " + (completed + 1) + " / " + items.Count + "  ·  " + row.Name);
+                    if (Matches(row)) table.ScrollIntoView(row);
+                    var result = await Task.Run(() => Inspection.Run(row, encoder, token));
+                    row.SetAnalysis(result);
+                    if (result.Review) review++;
+                    if (result.Failure != null) failed++;
+                    Find<ProgressBar>("Progress").Value = (double)++completed / items.Count;
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { message = "分析中断：" + ex.GetBaseException().Message; }
+            finally
+            {
+                if (message.Length == 0)
+                    message = (token.IsCancellationRequested ? "已停止  ·  " : "") +
+                        "已分析 " + (completed - failed) + " 项  ·  待复核 " + review + " 项" +
+                        (failed == 0 ? "" : "  ·  无法分析 " + failed + " 项") + "  ·  点击分析结果查看依据";
+                Finish(message);
+            }
+        }
+
         internal async Task Process(bool trial)
         {
             if (Busy) return;
@@ -429,7 +480,7 @@ namespace LightPress
             catch (Exception ex) { message = "任务中断：" + ex.Message; }
             finally
             {
-                if (filter == 3 && !trial) Find<RadioButton>("All").IsChecked = true;
+                if ((filter == 3 || filter == 5) && !trial) Find<RadioButton>("All").IsChecked = true;
                 Finish(message);
             }
         }
