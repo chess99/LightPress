@@ -1,0 +1,531 @@
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="轻压" Width="1152" Height="764" MinWidth="970" MinHeight="620" WindowStartupLocation="CenterScreen"
+        FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="#1A2939" Background="#F3F6F8"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" AllowDrop="True">
+  <shell:WindowChrome.WindowChrome>
+    <shell:WindowChrome CaptionHeight="48" GlassFrameThickness="0" CornerRadius="0" ResizeBorderThickness="6"
+                        UseAeroCaptionButtons="False"/>
+  </shell:WindowChrome.WindowChrome>
+  <Window.Resources>
+    <SolidColorBrush x:Key="Ink" Color="#1A2939"/>
+    <SolidColorBrush x:Key="Sub" Color="#647489"/>
+    <SolidColorBrush x:Key="Teal" Color="#087F72"/>
+    <SolidColorBrush x:Key="Line" Color="#E3E9EE"/>
+    <Style x:Key="Divider" TargetType="Border">
+      <Setter Property="Background" Value="{StaticResource Line}"/>
+      <Setter Property="Height" Value="1"/>
+    </Style>
+    <Style x:Key="Card" TargetType="Border">
+      <Setter Property="CornerRadius" Value="14"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="BorderBrush" Value="#DFE6EB"/>
+    </Style>
+    <Style x:Key="Heading" TargetType="TextBlock">
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="15"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="Path">
+      <Setter Property="Stroke" Value="{Binding Foreground,RelativeSource={RelativeSource AncestorType=Control}}"/>
+      <Setter Property="StrokeThickness" Value="1.6"/>
+      <Setter Property="StrokeLineJoin" Value="Round"/>
+      <Setter Property="StrokeStartLineCap" Value="Round"/>
+      <Setter Property="StrokeEndLineCap" Value="Round"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="HorizontalAlignment" Value="Center"/>
+    </Style>
+    <Style TargetType="Button">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Padding" Value="15,0"/>
+      <Setter Property="Height" Value="38"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="BorderBrush" Value="#D5DEE5"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Box" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                    CornerRadius="8" Padding="{TemplateBinding Padding}" BorderThickness="{TemplateBinding BorderThickness}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Teal}"/>
+                <Setter TargetName="Box" Property="Background" Value="#F0FAF7"/>
+                <Setter Property="Foreground" Value="{StaticResource Teal}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".7"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Foreground" Value="#929FAE"/>
+                <Setter TargetName="Box" Property="Background" Value="#F7F9FA"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="#E6EAEE"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="Background" Value="{StaticResource Teal}"/>
+      <Setter Property="Foreground" Value="White"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="FontWeight" Value="Bold"/>
+      <Setter Property="FontSize" Value="14"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Button">
+            <Border x:Name="Box" Background="{TemplateBinding Background}" CornerRadius="8" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="Background" Value="#006D62"/></Trigger>
+              <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Background" Value="#005E58"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Box" Property="Background" Value="#A1C8C3"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{StaticResource Teal}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Padding" Value="7,0"/>
+      <Setter Property="Height" Value="30"/>
+    </Style>
+    <Style x:Key="Caption" BasedOn="{StaticResource Flat}" TargetType="Button">
+      <Setter Property="Width" Value="43"/>
+      <Setter Property="Height" Value="38"/>
+      <Setter Property="Foreground" Value="#46556A"/>
+    </Style>
+    <Style TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Grid Background="Transparent" MinHeight="24">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+              <Border Name="Box" CornerRadius="4" BorderBrush="#BFCBD5" BorderThickness="1" Background="White" Width="16" Height="16">
+                <Path x:Name="Tick" Style="{StaticResource {x:Type Path}}" Data="M 1 5 L 4 8 L 10 1" Stroke="White" StrokeThickness="1.9" Visibility="Hidden"/>
+              </Border>
+              <ContentPresenter Grid.Column="1" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
+            </Grid>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Teal}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Teal}"/>
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource Teal}"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+              </Trigger>
+              <Trigger Property="IsChecked" Value="{x:Null}">
+                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Teal}"/>
+                <Setter TargetName="Box" Property="Background" Value="{StaticResource Teal}"/>
+                <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
+                <Setter TargetName="Tick" Property="Data" Value="M 1 1 L 9 1"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style x:Key="Switch" TargetType="CheckBox">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="CheckBox">
+            <Border x:Name="Track" Background="#C3CCD6" Width="36" Height="21" CornerRadius="11">
+              <Ellipse x:Name="Knob" Fill="White" Width="15" Height="15" Margin="3,0" HorizontalAlignment="Left"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter TargetName="Track" Property="Background" Value="{StaticResource Teal}"/>
+                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="RadioButton">
+      <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="RadioButton">
+            <Border x:Name="Slot" CornerRadius="6" BorderBrush="Transparent" BorderThickness="1"
+                    Background="Transparent" Padding="9,3" MinHeight="28">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Teal}"/></Trigger>
+              <Trigger Property="IsChecked" Value="True">
+                <Setter Property="Foreground" Value="{StaticResource Teal}"/>
+                <Setter Property="FontWeight" Value="Bold"/>
+                <Setter TargetName="Slot" Property="Background" Value="White"/>
+                <Setter TargetName="Slot" Property="BorderBrush" Value="#DFE7E9"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="TextBox">
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="VerticalContentAlignment" Value="Center"/>
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderBrush" Value="#DCE3E9"/>
+      <Setter Property="Height" Value="33"/>
+      <Setter Property="Padding" Value="10,0"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="TextBox">
+            <Border Name="Box" CornerRadius="7" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" BorderThickness="1">
+              <ScrollViewer Name="PART_ContentHost"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Teal}"/></Trigger>
+              <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="DataGridColumnHeader">
+      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Background" Value="#F6F8FA"/>
+      <Setter Property="Height" Value="38"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="DataGridColumnHeader">
+            <Border Background="{TemplateBinding Background}" BorderThickness="0,1" BorderBrush="#ECF0F3">
+              <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ContentPresenter VerticalAlignment="Center"/>
+                <Path Name="Sort" Style="{StaticResource {x:Type Path}}" Margin="6,0,0,0" Stroke="#63798B" StrokeThickness="1.3"/>
+              </StackPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="SortDirection" Value="Ascending"><Setter TargetName="Sort" Property="Data" Value="M 0 4 L 4 0 L 8 4"/></Trigger>
+              <Trigger Property="SortDirection" Value="Descending"><Setter TargetName="Sort" Property="Data" Value="M 0 0 L 4 4 L 8 0"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#EDF2F5"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="DataGridCell">
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="Template">
+        <Setter.Value><ControlTemplate TargetType="DataGridCell"><ContentPresenter VerticalAlignment="Center"/></ControlTemplate></Setter.Value>
+      </Setter>
+    </Style>
+    <Style TargetType="DataGridRow">
+      <Setter Property="Background" Value="White"/>
+      <Setter Property="BorderThickness" Value="0,0,0,1"/>
+      <Setter Property="BorderBrush" Value="#EFF2F5"/>
+      <Setter Property="ToolTip" Value="{Binding Detail}"/>
+      <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
+      <Style.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F6F9FA"/></Trigger>
+        <DataTrigger Binding="{Binding Chosen}" Value="True"><Setter Property="Background" Value="#F0FAF7"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Working"><Setter Property="Background" Value="#E5F6F2"/></DataTrigger>
+      </Style.Triggers>
+    </Style>
+    <Style x:Key="CellText" TargetType="TextBlock">
+      <Setter Property="FontFamily" Value="Segoe UI, Microsoft YaHei UI"/>
+      <Setter Property="FontSize" Value="13"/>
+      <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+    </Style>
+  </Window.Resources>
+  <Border x:Name="Root" Background="#F3F6F8" BorderBrush="#DAE2E8" BorderThickness="1">
+    <Grid>
+      <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition/></Grid.RowDefinitions>
+      <Border Background="White" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}">
+        <DockPanel Margin="23,0,7,0">
+          <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+            <StackPanel Orientation="Horizontal" x:Name="GpuBadge" Margin="0,0,12,0">
+              <Ellipse Width="7" Height="7" Fill="#B4C1CA" x:Name="GpuDot"/>
+              <TextBlock Text="检测编码器" x:Name="GpuText" Foreground="{StaticResource Sub}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
+            </StackPanel>
+            <Button x:Name="Help" Style="{StaticResource Caption}" ToolTip="使用说明" AutomationProperties.Name="使用说明">
+              <Path Data="M 9 0 A 9 9 0 1 0 9.01 0 M 6.5 6 A 2.6 2.6 0 1 1 10.6 8.4 Q 9 9.3 9 10.7 M 9 13.5 V 13.7"/>
+            </Button>
+            <Border Background="{StaticResource Line}" Width="1" Height="19" Margin="5,0,7,0"/>
+            <Button x:Name="Minimize" Style="{StaticResource Caption}" AutomationProperties.Name="最小化"><Path Data="M0 0 H11" StrokeThickness="1.2"/></Button>
+            <Button x:Name="Maximize" Style="{StaticResource Caption}" AutomationProperties.Name="最大化"><Path x:Name="MaxIcon" Data="M0 0 H10 V10 H0 Z" StrokeThickness="1.2"/></Button>
+            <Button x:Name="Close" Style="{StaticResource Caption}" AutomationProperties.Name="关闭"><Path Data="M0 0 L10 10 M10 0 L0 10" StrokeThickness="1.3"/></Button>
+          </StackPanel>
+          <Image x:Name="Logo" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality"/>
+          <TextBlock Text="轻压" VerticalAlignment="Center" FontWeight="Bold" FontSize="20" Margin="10,0,0,0"/>
+          <Border Background="#DDE4E9" Width="1" Height="17" Margin="16,0"/>
+          <TextBlock Text="图片与视频压缩" VerticalAlignment="Center" Foreground="{StaticResource Sub}"/>
+        </DockPanel>
+      </Border>
+      <Grid Grid.Row="1" Margin="20,18,20,20">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="290"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border Style="{StaticResource Card}">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="0,3">
+            <StackPanel x:Name="Settings" Margin="20,15,20,17">
+              <DockPanel>
+                <Button x:Name="AddFolder" DockPanel.Dock="Right" Style="{StaticResource Flat}" Margin="0,0,-6,0">
+                  <StackPanel Orientation="Horizontal">
+                    <Path Data="M0 3 Q0 1 2 1 H6 L8 3 H15 Q17 3 17 5 V13 Q17 15 15 15 H2 Q0 15 0 13 Z M6 9 H11 M8.5 6.5 V11.5" StrokeThickness="1.4"/>
+                    <TextBlock Text="添加文件夹" Margin="6,0,0,0"/>
+                  </StackPanel>
+                </Button>
+                <TextBlock Style="{StaticResource Heading}" Text="扫描范围"/>
+              </DockPanel>
+              <ScrollViewer MaxHeight="139" Margin="0,9,0,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="Roots"/>
+              </ScrollViewer>
+              <Border Style="{StaticResource Divider}" Margin="0,17,0,19"/>
+              <TextBlock Style="{StaticResource Heading}" Text="最小文件大小"/>
+              <Grid Margin="0,15,0,0" Height="34">
+                <CheckBox x:Name="Photos" Content="图片" IsChecked="True" Padding="10,0"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                  <TextBlock Text="≥" Foreground="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <Grid Width="109">
+                    <TextBox x:Name="PhotoLimit" Text="5" Padding="9,0,41,0" MaxLength="7" IsEnabled="{Binding IsChecked,ElementName=Photos}" AutomationProperties.Name="最小图片大小 MB"/>
+                    <TextBlock Text="MB" Foreground="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False" FontSize="12"/>
+                  </Grid>
+                </StackPanel>
+              </Grid>
+              <Grid Margin="0,10,0,0" Height="34">
+                <CheckBox x:Name="Movies" Content="视频" IsChecked="True" Padding="10,0"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                  <TextBlock Text="≥" Foreground="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <Grid Width="109">
+                    <TextBox x:Name="VideoLimit" Text="100" Padding="9,0,41,0" MaxLength="7" IsEnabled="{Binding IsChecked,ElementName=Movies}" AutomationProperties.Name="最小视频大小 MB"/>
+                    <TextBlock Text="MB" Foreground="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False" FontSize="12"/>
+                  </Grid>
+                </StackPanel>
+              </Grid>
+              <Button x:Name="Scan" Style="{StaticResource Primary}" Height="43" Margin="0,19,0,0">
+                <StackPanel Orientation="Horizontal">
+                  <Path Data="M7 0 A7 7 0 1 0 7.01 0 M12 12 L17 17" StrokeThickness="1.9"/>
+                  <TextBlock x:Name="ScanLabel" Text="开始扫描" Margin="9,0,0,0"/>
+                </StackPanel>
+              </Button>
+              <Border Style="{StaticResource Divider}" Margin="0,24,0,21"/>
+              <TextBlock Style="{StaticResource Heading}" Text="压缩设置"/>
+              <Grid Margin="0,15,0,0">
+                <TextBlock Text="JPG 质量" VerticalAlignment="Center"/>
+                <Border HorizontalAlignment="Right" Background="#F0F3F6" CornerRadius="8" Padding="3">
+                  <UniformGrid Rows="1" Width="149">
+                    <RadioButton x:Name="Q80" GroupName="Quality" Content="80"/>
+                    <RadioButton x:Name="Q90" GroupName="Quality" Content="90"/>
+                    <RadioButton x:Name="Q95" GroupName="Quality" Content="95" IsChecked="True"/>
+                  </UniformGrid>
+                </Border>
+              </Grid>
+              <DockPanel Margin="0,18,0,0" ToolTip="NVIDIA NVENC · H.265 · CQ 21 · P4 · 音频直拷">
+                <TextBlock Text="视频编码"/>
+                <TextBlock Text="H.265  ·  NVENC  ·  CQ 21" TextAlignment="Right" Foreground="{StaticResource Sub}" FontFamily="Segoe UI" FontSize="13"/>
+              </DockPanel>
+              <Border Style="{StaticResource Divider}" Margin="0,21,0,18"/>
+              <DockPanel>
+                <CheckBox x:Name="Overwrite" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="覆盖原文件"/>
+                <TextBlock Text="覆盖原文件" VerticalAlignment="Center"/>
+              </DockPanel>
+              <TextBlock x:Name="SaveHint" Foreground="{StaticResource Sub}" FontSize="12" Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="20"
+                         Text="副本保存在原目录下的「轻压输出」"/>
+            </StackPanel>
+          </ScrollViewer>
+        </Border>
+        <Border Grid.Column="2" Style="{StaticResource Card}">
+          <Grid>
+            <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <DockPanel Margin="23,0,22,0">
+              <StackPanel x:Name="LocalTag" DockPanel.Dock="Right" Orientation="Horizontal">
+                <Path Data="M7 0 L14 3 V8 Q14 13 7 16 Q0 13 0 8 V3 Z M4 8 L6 10 L10 6" Stroke="#709185" StrokeThickness="1.4"/>
+                <TextBlock Text="仅在本机处理" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Sub}" Margin="7,0,0,0"/>
+              </StackPanel>
+              <Grid x:Name="SearchPanel" Visibility="Collapsed" DockPanel.Dock="Right" Width="195">
+                <TextBox x:Name="Search" Padding="32,0,10,0" AutomationProperties.Name="搜索文件或路径"/>
+                <Path Data="M5.7 0 A5.7 5.7 0 1 0 5.71 0 M10 10 L14 14" Stroke="#8493A3" HorizontalAlignment="Left" Margin="11,0" IsHitTestVisible="False"/>
+                <TextBlock x:Name="SearchHint" Text="搜索文件或路径" Foreground="#8593A4" Margin="33,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+              </Grid>
+              <TextBlock Text="扫描结果" Style="{StaticResource Heading}" FontSize="16"/>
+              <TextBlock x:Name="ResultCount" Text="0 项" VerticalAlignment="Center" Margin="11,0,0,0" Foreground="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
+            </DockPanel>
+            <Grid Grid.Row="1" x:Name="FilterBar" Visibility="Collapsed" Margin="22,0,19,15">
+              <Border Background="#F0F3F6" HorizontalAlignment="Left" Padding="3" CornerRadius="8">
+                <StackPanel Orientation="Horizontal">
+                  <RadioButton x:Name="All" GroupName="Type" Content="全部" MinWidth="58" IsChecked="True"/>
+                  <RadioButton x:Name="PhotoFilter" GroupName="Type" Content="图片" MinWidth="58"/>
+                  <RadioButton x:Name="VideoFilter" GroupName="Type" Content="视频" MinWidth="58"/>
+                  <RadioButton x:Name="GoodFilter" GroupName="Type" Content="可压缩" MinWidth="72" ToolTip="试压后预计可节省至少 5% 的文件"/>
+                  <RadioButton x:Name="DoneFilter" GroupName="Type" Content="已完成" MinWidth="72"/>
+                </StackPanel>
+              </Border>
+              <Button x:Name="Recommend" Style="{StaticResource Flat}" HorizontalAlignment="Right" Content="只选可压缩项"
+                      ToolTip="仅勾选当前列表中试压后预计可节省至少 5% 的文件"/>
+            </Grid>
+            <DataGrid Grid.Row="2" x:Name="Table" Visibility="Collapsed" IsReadOnly="True" AutoGenerateColumns="False"
+                      Background="White" BorderThickness="0" RowHeight="64" HeadersVisibility="Column" CanUserResizeRows="False"
+                      CanUserReorderColumns="False" CanUserResizeColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                      SelectionMode="Single" SelectionUnit="FullRow" GridLinesVisibility="None" FocusVisualStyle="{x:Null}"
+                      EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
+                      HorizontalScrollBarVisibility="Disabled">
+              <DataGrid.Columns>
+                <DataGridTemplateColumn Width="51" CanUserSort="False">
+                  <DataGridTemplateColumn.Header>
+                    <CheckBox Margin="22,0,0,0" Padding="0" ToolTip="全选或取消当前列表" AutomationProperties.Name="全选当前列表"/>
+                  </DataGridTemplateColumn.Header>
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <CheckBox Margin="22,0,5,0" Padding="0" IsChecked="{Binding Chosen,Mode=TwoWay,UpdateSourceTrigger=PropertyChanged}"
+                                IsEnabled="{Binding CanSelect}" AutomationProperties.Name="{Binding Name}"/>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="文件名" Width="*" SortMemberPath="Name">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <Grid Margin="0,0,16,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Border x:Name="Tile" CornerRadius="8" Background="#E2F5EE" Height="35" Width="35">
+                          <Path x:Name="Glyph" Style="{StaticResource {x:Type Path}}" Stroke="#13896D" StrokeThickness="1.55"
+                                Data="M2 0 H16 Q18 0 18 2 V14 Q18 16 16 16 H2 Q0 16 0 14 V2 Q0 0 2 0 Z M0 13 L5 8 L10 13 M9 11 L13 7 L18 12 M6 4.3 A1.35 1.35 0 1 0 6.01 4.3"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                          <TextBlock Text="{Binding Folder}" FontSize="11.5" Foreground="#7A889B" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                        </StackPanel>
+                      </Grid>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Video}" Value="True">
+                          <Setter TargetName="Tile" Property="Background" Value="#EEEBFE"/>
+                          <Setter TargetName="Glyph" Property="Stroke" Value="#7164C7"/>
+                          <Setter TargetName="Glyph" Property="Data" Value="M2 1 H16 Q18 1 18 3 V13 Q18 15 16 15 H2 Q0 15 0 13 V3 Q0 1 2 1 Z M7 5 L12 8 L7 11 Z"/>
+                        </DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="原大小" Binding="{Binding Size}" SortMemberPath="Bytes" Width="91" ElementStyle="{StaticResource CellText}"/>
+                <DataGridTextColumn Header="压缩后" Binding="{Binding NewSize}" SortMemberPath="After" Width="98" ElementStyle="{StaticResource CellText}"/>
+                <DataGridTemplateColumn Header="节省" SortMemberPath="Ratio" Width="73">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Reduction}" Style="{StaticResource CellText}" Foreground="{StaticResource Sub}" x:Name="Delta"/>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Status}" Value="Recommended"><Setter TargetName="Delta" Property="Foreground" Value="{StaticResource Teal}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Saved"><Setter TargetName="Delta" Property="Foreground" Value="{StaticResource Teal}"/></DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Header="状态" SortMemberPath="Status" Width="77">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <TextBlock Text="{Binding Label}" x:Name="StatusLabel" FontSize="12" Foreground="{StaticResource Sub}"/>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Status}" Value="Recommended"><Setter TargetName="StatusLabel" Property="Foreground" Value="{StaticResource Teal}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Saved"><Setter TargetName="StatusLabel" Property="Foreground" Value="{StaticResource Teal}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Working"><Setter TargetName="StatusLabel" Property="Foreground" Value="#3263C3"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Skipped"><Setter TargetName="StatusLabel" Property="Foreground" Value="#AF6A16"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Error"><Setter TargetName="StatusLabel" Property="Foreground" Value="#CE4545"/></DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTemplateColumn Width="47" CanUserSort="False">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <Button Tag="Details" ToolTip="查看详情与文件位置" Style="{StaticResource Flat}" Padding="0" Width="31" HorizontalAlignment="Left"
+                              Foreground="{StaticResource Sub}" AutomationProperties.Name="文件详情与位置">
+                        <Path Style="{StaticResource {x:Type Path}}" Data="M2 2 H2.1 M8 2 H8.1 M14 2 H14.1" StrokeThickness="3"/>
+                      </Button>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+              </DataGrid.Columns>
+            </DataGrid>
+            <TextBlock Grid.Row="2" x:Name="NoMatches" Foreground="{StaticResource Sub}" VerticalAlignment="Center"
+                       TextAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Grid Grid.Row="2" x:Name="Empty">
+              <StackPanel VerticalAlignment="Center" Margin="0,0,0,37">
+                <Viewbox Width="270" Height="178" Margin="0,0,0,16">
+                  <Canvas Width="270" Height="178">
+                    <Canvas.Resources><Style TargetType="Path"/></Canvas.Resources>
+                    <Ellipse Width="210" Height="155" Fill="#F0F9F7" Canvas.Left="29" Canvas.Top="11"/>
+                    <Ellipse Canvas.Left="51" Canvas.Top="155" Width="174" Height="12" Fill="#E8F1F2"/>
+                    <Path Fill="#A0DDD0" Data="M29 57 Q30 48 38 47 Q30 46 29 37 Q28 46 20 47 Q28 48 29 57 M233 102 Q234 96 240 95 Q234 94 233 88 Q232 94 226 95 Q232 96 233 102"/>
+                    <Path Fill="#FFBC56" Data="M194 26 Q195 16 204 15 Q195 14 194 4 Q193 14 184 15 Q193 16 194 26"/>
+                    <Ellipse Width="7" Height="7" Fill="#B7DAD6" Canvas.Left="45" Canvas.Top="120"/>
+                    <Ellipse Width="6" Height="6" Fill="#A9BACF" Canvas.Left="219" Canvas.Top="41"/>
+                    <Canvas Canvas.Left="131" Canvas.Top="38">
+                      <Canvas.RenderTransform><RotateTransform Angle="12" CenterX="44" CenterY="39"/></Canvas.RenderTransform>
+                      <Rectangle Width="88" Height="80" RadiusX="12" RadiusY="12" Fill="#344F71"/>
+                      <Rectangle Canvas.Left="9" Canvas.Top="14" Width="70" Height="52" RadiusX="6" RadiusY="6" Fill="#577A9E"/>
+                      <Path Stroke="#BCD5E9" StrokeThickness="5" StrokeDashArray="1.4,1.2" Data="M10 7 H80 M10 73 H80"/>
+                      <Path Fill="#F4FAFF" Data="M38 29 Q38 26 41 28 L58 38 Q61 40 58 42 L41 52 Q38 54 38 51 Z"/>
+                    </Canvas>
+                    <Canvas Canvas.Left="54" Canvas.Top="45">
+                      <Canvas.RenderTransform><RotateTransform Angle="-10" CenterX="54" CenterY="45"/></Canvas.RenderTransform>
+                      <Rectangle Canvas.Left="1" Canvas.Top="6" Width="111" Height="94" RadiusX="13" RadiusY="13" Fill="#37057368"/>
+                      <Rectangle Width="111" Height="94" RadiusX="13" RadiusY="13" Fill="White" Stroke="#C3E5DE" StrokeThickness="1.5"/>
+                      <Rectangle Canvas.Left="8" Canvas.Top="8" Width="95" Height="78" RadiusX="7" RadiusY="7" Fill="#CFF3EB"/>
+                      <Ellipse Width="18" Height="18" Fill="#FFBA4D" Canvas.Left="24" Canvas.Top="20"/>
+                      <Path Fill="#60CDB6" Data="M8 65 L33 44 Q36 41 40 44 L64 65 L82 51 L103 68 V79 Q103 86 96 86 H15 Q8 86 8 79 Z"/>
+                      <Path Fill="#129B85" Data="M23 86 L68 36 Q72 32 76 36 L103 66 V79 Q103 86 96 86 Z"/>
+                      <Path Fill="#097E74" Data="M23 86 L50 56 L84 86 Z"/>
+                    </Canvas>
+                    <Path Stroke="#204867" StrokeThickness="13" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M186 137 L208 159"/>
+                    <Ellipse Canvas.Left="133" Canvas.Top="84" Width="62" Height="62" Fill="#C2EDFAF8" Stroke="#164962" StrokeThickness="7"/>
+                    <Path Stroke="#038575" StrokeThickness="4.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M154 105 L164 115 L174 105 M154 116 L164 126 L174 116"/>
+                  </Canvas>
+                </Viewbox>
+                <TextBlock x:Name="EmptyTitle" Text="找出占空间的图片和视频" FontSize="19" FontWeight="Bold" TextAlignment="Center"/>
+                <TextBlock x:Name="EmptyText" Text="选择磁盘开始扫描，也可以把文件夹拖到这里" Foreground="{StaticResource Sub}" Margin="0,11,0,0" TextAlignment="Center"/>
+              </StackPanel>
+            </Grid>
+            <StackPanel Grid.Row="3">
+              <Border x:Name="Activity" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="21,12,21,10">
+                <Grid>
+                  <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                  <StackPanel VerticalAlignment="Center">
+                    <TextBlock x:Name="ActivityText" Foreground="{StaticResource Sub}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                    <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" Height="4" Foreground="{StaticResource Teal}" Background="#E9EFF1" BorderThickness="0" Margin="0,9,0,0"/>
+                  </StackPanel>
+                  <Button x:Name="Stop" Content="停止" Grid.Column="1" Height="30" Foreground="#AE4848" Margin="15,0,0,0"/>
+                </Grid>
+              </Border>
+              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="21,17">
+                <DockPanel>
+                  <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="Trial" Content="试压所选" IsEnabled="False" MinWidth="102" Height="41"
+                            ToolTip="不保存文件。超过 30 秒的视频抽取三段估算大小。"/>
+                    <Button x:Name="Compress" Style="{StaticResource Primary}" IsEnabled="False" Margin="10,0,0,0" Width="127" Height="41">
+                      <StackPanel Orientation="Horizontal">
+                        <Path Data="M1 0 L7 6 L13 0 M1 7 L7 13 L13 7" StrokeThickness="1.9"/>
+                        <TextBlock Text="开始压缩" Margin="8,0,0,0"/>
+                      </StackPanel>
+                    </Button>
+                  </StackPanel>
+                  <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
+                    <TextBlock x:Name="Selection" Text="已选 0 项  ·  0 B" TextTrimming="CharacterEllipsis" FontWeight="Bold"/>
+                    <TextBlock x:Name="Summary" Text="试压后可查看节省空间" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Sub}" FontSize="12" Margin="0,4,0,0"/>
+                  </StackPanel>
+                </DockPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </Border>
+      </Grid>
+    </Grid>
+  </Border>
+</Window>

@@ -1,0 +1,83 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Threading;
+
+namespace LightPress
+{
+    internal static partial class Tests
+    {
+        [STAThread]
+        public static int Main()
+        {
+            try
+            {
+                Directory.SetCurrentDirectory(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..")));
+                new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                var win = new MainWindow();
+                win.AddRoot(@"C:\", true, "128 GB");
+                win.AddRoot(@"D:\", true, "463 GB");
+                win.SetGpu(true);
+                Shot(win, "home");
+                var list = new List<Media>();
+                string[] names = { "海边日落 · 4K.mp4", "江南自驾游.mov", "海浪与礁石.png", "山间晨雾.jpg",
+                                   "北极星轨.png", "夜景全景图.tiff", "沿海公路.jpg", "营地合照.jpg" };
+                for (int i = 0; i < names.Length; i++)
+                {
+                    string folder = i < 2 ? @"D:\旅行\夏日影像" : @"D:\旅行\精选照片";
+                    long size = (new long[] { 1352, 693, 45, 32, 29, 25, 19, 17 })[i] * Display.MB;
+                    var row = new Media(Path.Combine(folder, names[i]), i < 2, size, DateTime.UtcNow);
+                    row.Chosen = i < 3;
+                    if (i == 3) row.Update(State.LittleGain, "收益低", size * 98 / 100);
+                    else if (i < 3) row.Update(State.Recommended, "可压缩", size * (58 - i * 7) / 100, i < 2);
+                    list.Add(row);
+                }
+                win.SetResults(list);
+                Shot(win, "results");
+                Shot(win, "compact", 974, 630);
+                Console.WriteLine("PASS WPF layouts");
+                RunCore();
+                string exe = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "LightPress.exe");
+                if (File.Exists(exe)) CheckPackagedWindow(exe);
+                return 0;
+            }
+            catch (Exception ex) { Console.Error.WriteLine(ex.ToString()); return 1; }
+        }
+
+        static partial void RunCore();
+
+        static void CheckPackagedWindow(string exe)
+        {
+            var type = System.Reflection.Assembly.LoadFrom(exe).GetType("LightPress.MainWindow", true);
+            var window = Activator.CreateInstance(type, true);
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            type.GetMethod("Initialize", flags).Invoke(window, null);
+            var native = (Window)type.GetField("Window", flags).GetValue(window);
+            if (new System.Windows.Interop.WindowInteropHelper(native).EnsureHandle() == IntPtr.Zero)
+                throw new Exception("Window handle unavailable");
+            native.Close();
+            Console.WriteLine("PASS packaged executable and native WPF initialization");
+        }
+
+        static void Shot(MainWindow win, string name, int w = 1152, int h = 764)
+        {
+            var element = win.Find<Border>("Root");
+            var size = new Size(w, h);
+            element.Measure(size);
+            element.Arrange(new Rect(size));
+            element.UpdateLayout();
+            element.Dispatcher.Invoke(DispatcherPriority.ApplicationIdle, new Action(() => {}));
+            element.UpdateLayout();
+            var output = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            output.Render(element);
+            var png = new PngBitmapEncoder();
+            png.Frames.Add(BitmapFrame.Create(output));
+            using (var stream = File.Create("artifacts/" + name + ".png")) png.Save(stream);
+        }
+    }
+}
