@@ -1,10 +1,21 @@
-# 轻压 · LightPress
+<h1 align="center">
+  <img src="docs/logo.png" alt="" width="64" height="64" valign="middle" />
+  轻压 · LightPress
+</h1>
 
-在 Windows 上找出值得压缩的图片和视频。图片初筛和视频码率读取可以同时在后台运行，期间仍能搜索、筛选、预览和勾选。想知道能节省多少空间，可以直接试压。
+<p align="center">在 Windows 上批量压缩图片和视频，保存前先试压，看看能省多少空间。</p>
+
+<p align="center">
+  <strong><a href="https://github.com/chess99/LightPress/releases/latest">下载免安装版</a></strong>
+  &nbsp;·&nbsp; <a href="#快速开始">快速开始</a>
+  &nbsp;·&nbsp; <a href="Usage.txt">使用说明</a>
+</p>
 
 ![轻压窗口，使用原创样片和示例数据展示两个独立的后台任务](docs/library.png)
 
 ## 工作区
+
+图片初筛和视频码率读取可以同时在后台运行，期间仍能搜索、筛选、预览和勾选。
 
 点击盘名展开目录树。拖动侧栏和列表之间的分隔条可以调整宽度。窗口变窄时，列表优先保留当前排序列和已有的试压结果。点搜索框旁的列按钮可以显示全部列，或按分辨率、格式和优先级排序。
 
