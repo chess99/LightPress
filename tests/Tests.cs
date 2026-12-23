@@ -17,6 +17,7 @@ namespace LightPress
         {
             try
             {
+                Environment.SetEnvironmentVariable("LIGHTPRESS_NO_CACHE", "1");
                 AppContext.SetSwitch("Switch.System.IO.UseLegacyPathHandling", false);
                 AppContext.SetSwitch("Switch.System.IO.BlockLongPaths", false);
                 Directory.SetCurrentDirectory(Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..")));
@@ -50,7 +51,7 @@ namespace LightPress
                 win.Find<ProgressBar>("Progress").Visibility = Visibility.Collapsed;
                 win.Find<Button>("Stop").Visibility = Visibility.Collapsed;
                 win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  预计可省 ≥5% 的有 3 项，收益低 1 项";
-                Shot(win, "results");
+                Shot(win, "results", 1270, 805);
                 Shot(win, "compact", 974, 630);
                 Console.WriteLine("PASS WPF layouts");
                 RunCore();

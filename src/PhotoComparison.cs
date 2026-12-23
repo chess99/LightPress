@@ -39,18 +39,27 @@ namespace LightPress
             return lower;
         }
 
-        internal static void Group(IEnumerable<Media> rows, bool silent = false)
+        internal static List<KeyValuePair<Media, PhotoComparison>> Calculate(IEnumerable<Media> rows)
         {
-            var groups = rows.Where(x => x.Picture != null && x.CanSelect)
-                .GroupBy(x => new { x.Picture.Format, Lower = Band(x.Picture.Pixels) });
+            var output = new List<KeyValuePair<Media, PhotoComparison>>();
+            var groups = rows.Where(x => x.CanSelect && !x.Excluded)
+                .Select(x => new { Row = x, Image = x.Picture }).Where(x => x.Image != null)
+                .GroupBy(x => new { x.Image.Format, Lower = Band(x.Image.Pixels) });
             foreach (var group in groups)
             {
-                var summary = new PhotoComparison(group.Key.Lower, group.Select(x => x.PixelBits).ToArray());
-                foreach (Media row in group)
-                {
-                    if (silent) row.SetComparisonSilent(summary);
-                    else row.SetComparison(summary);
-                }
+                var summary = new PhotoComparison(group.Key.Lower, group.Select(x => x.Image.BitsPerPixel).ToArray());
+                foreach (var entry in group)
+                    output.Add(new KeyValuePair<Media, PhotoComparison>(entry.Row, summary));
+            }
+            return output;
+        }
+
+        internal static void Group(IEnumerable<Media> rows, bool silent = false)
+        {
+            foreach (var pair in Calculate(rows))
+            {
+                if (silent) pair.Key.SetComparisonSilent(pair.Value);
+                else pair.Key.SetComparison(pair.Value);
             }
         }
 

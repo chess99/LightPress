@@ -292,6 +292,9 @@ namespace LightPress
             Directory.CreateDirectory(work);
             try
             {
+                TestPreviews();
+                TestExclusions();
+                TestInteractiveWorkflow();
                 TestInspection();
                 TestScanner();
                 TestLargeLibrary();

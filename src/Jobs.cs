@@ -20,7 +20,8 @@ namespace LightPress
 
         void ApplyLimits()
         {
-            if (Busy || updating) return;
+            if (scanning || updating) return;
+            Interacted();
             try
             {
                 long photos = Limit("Photos", "PhotoLimit");
@@ -34,7 +35,7 @@ namespace LightPress
 
         internal void ResetFilters()
         {
-            if (Busy) return;
+            if (scanning) return;
             updating = true;
             Find<CheckBox>("Photos").IsChecked = true;
             Find<CheckBox>("Movies").IsChecked = true;
@@ -51,66 +52,61 @@ namespace LightPress
         internal string ScanReport()
         {
             if (scanStats == null) return "";
-            return scanStats.Report(view.Count, rows.Count(x => x.Meets(minPhoto, minVideo)));
-        }
-
-        bool Matches(object obj)
-        {
-            var row = (Media)obj;
-            if (!row.Meets(minPhoto, minVideo)) return false;
-            if ((filter == 1 && row.Video) || (filter == 2 && !row.Video) ||
-                (filter == 3 && row.Status != State.Recommended) || (filter == 4 && row.Status != State.Saved) ||
-                (filter == 5 && (!row.CanSelect || !row.ForReview)))
-                return false;
-            return query.Length == 0 || row.Source.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+            return scanStats.Report(view.Count, counts.sizeMatches, excludedCount);
         }
 
         internal void SetResults(List<Media> results, bool stopped = false, ScanStats stats = null)
         {
+            groupEpoch++;
+            CancelReads();
+            CancelProjection();
+            ClosePreview();
+            ClearUndo();
+            lastChecked = null;
             scanStats = stats;
-            foreach (var old in rows) old.PropertyChanged -= Changed;
+            updating = true;
+            foreach (var old in rows) old.PropertyChanged -= selectionChanged;
             rows = results;
-            foreach (var row in rows) row.PropertyChanged += Changed;
+            excludedCount = 0;
+            foreach (var row in rows)
+            {
+                row.PropertyChanged += selectionChanged;
+                row.Excluded = exclusions.MatchesFile(row.Source);
+                if (row.Excluded) { row.Chosen = false; excludedCount++; }
+            }
             Text("ScanLabel").Text = "重新扫描";
             Find<RadioButton>("All").IsChecked = true;
             search.Clear();
             query = "";
+            searchTimer.Stop();
+            order = null;
+            photoOrder = false;
+            direction = ListSortDirection.Descending;
+            foreach (var row in rows) row.InView = Matches(row);
             view = new ListCollectionView(rows);
-            view.Filter = Matches;
+            view.Filter = obj => ((Media)obj).InView;
             table.ItemsSource = view;
-            foreach (DataGridColumn col in table.Columns) col.SortDirection = null;
-            table.Columns.First(c => c.SortMemberPath == "Bytes").SortDirection = ListSortDirection.Descending;
+            updating = false;
+            SetArrows();
             bool any = rows.Count > 0;
             Show("SearchPanel", any);
+            Show("ThumbMode", any);
             Show("LocalTag", !any);
             Show("FilterBar", any);
             Show("Table", any);
             Show("Empty", !any);
             Show("Report", stats != null);
+            if (!Busy)
+            {
+                Show("Activity", stats != null);
+                Show("Progress", false);
+                Show("Stop", false);
+            }
             if (!any)
             {
                 Text("EmptyTitle").Text = stopped ? "已停止扫描" : "没有找到符合条件的文件";
                 Text("EmptyText").Text = "查看扫描明细了解跳过原因，或添加其他文件夹";
             }
-            Totals();
-        }
-
-        void Changed(object sender, PropertyChangedEventArgs args)
-        {
-            if (!updating && !Busy && args.PropertyName == "Chosen") Totals();
-        }
-
-        internal void SelectRows(bool choose, bool recommended, bool review = false)
-        {
-            if (Busy || view == null) return;
-            updating = true;
-            foreach (Media row in rows)
-            {
-                if (review) row.Chosen = row.ForReview && Matches(row);
-                else if (recommended) row.Chosen = row.Status == State.Recommended && Matches(row);
-                else if (Matches(row)) row.Chosen = choose;
-            }
-            updating = false;
             Totals();
         }
 
@@ -121,126 +117,53 @@ namespace LightPress
             Refresh();
         }
 
-        void Refresh()
-        {
-            if (view != null) view.Refresh();
-            Totals();
-        }
-
-        void Totals()
-        {
-            if (view == null) return;
-            int chosen = 0, visible = 0, available = 0, tested = 0, good = 0, done = 0;
-            int videos = 0, chosenVideos = 0, withRate = 0, sizeMatches = 0;
-            int flagged = 0;
-            bool hasAnalysis = false, visibleAnalysis = false, hasSizes = false;
-            int photos = 0, chosenPhotos = 0, withPhoto = 0, largePhotos = 0;
-            long bytes = 0, saved = 0;
-            foreach (Media row in rows)
-            {
-                if (row.Status == State.Saved) done++;
-                if (row.Analysis != null) hasAnalysis = true;
-                if (row.Meets(minPhoto, minVideo)) sizeMatches++;
-                if (Matches(row))
-                {
-                    if (row.Analysis != null) visibleAnalysis = true;
-                    if (row.ForReview && row.CanSelect) flagged++;
-                    if (row.After > 0) hasSizes = true;
-                    if (row.Video)
-                    {
-                        if (row.Facts != null || row.ProbeError != null) withRate++;
-                        if (row.CanSelect)
-                        {
-                            videos++;
-                            if (row.Chosen) chosenVideos++;
-                        }
-                    }
-                    else
-                    {
-                        if (row.Picture != null || row.PictureError != null) withPhoto++;
-                        if (row.CanSelect)
-                        {
-                            photos++;
-                            if (row.Chosen) chosenPhotos++;
-                            if (row.UnusuallyLarge) largePhotos++;
-                        }
-                    }
-                    if (row.CanSelect) available++;
-                    if (row.Chosen) visible++;
-                    if (row.Status == State.Recommended) good++;
-                }
-                if (!row.Chosen) continue;
-                chosen++;
-                bytes += row.Bytes;
-                if (row.Status == State.Recommended || row.Status == State.LittleGain)
-                {
-                    tested++;
-                    saved += Math.Max(row.Bytes - row.After, 0);
-                }
-            }
-            Text("ResultCount").Text = view.Count == rows.Count ? rows.Count.ToString("N0") + " 项" :
-                string.Format("{0:N0} / {1:N0} 项", view.Count, rows.Count);
-            Text("ResultCount").ToolTip = "显示 " + view.Count.ToString("N0") + " 项，共 " + rows.Count.ToString("N0") + " 项媒体";
-            Show("Reset", !Busy && view.Count != rows.Count);
-            ConfigureTargetButton("Rates", "读取码率", " 个视频", videos, chosenVideos);
-            ConfigureTargetButton("ScreenPhotos", "图片初筛", " 张图片", photos, chosenPhotos);
-            Show("PickLarge", !Busy && largePhotos > 0);
-            Btn("PickLarge").Content = "只选偏大图片 (" + largePhotos.ToString("N0") + ")";
-            Show("ReviewFilter", hasAnalysis);
-            foreach (var col in table.Columns)
-            {
-                bool show;
-                switch (col.SortMemberPath)
-                {
-                    case "PixelBits": case "DensityRatio": show = withPhoto > 0; break;
-                    case "BitsPerSecond": show = withRate > 0 || filter == 2; break;
-                    case "ReviewOrder": show = visibleAnalysis; break;
-                    case "After": case "Ratio": show = hasSizes || (!visibleAnalysis && withPhoto == 0); break;
-                    default: continue;
-                }
-                col.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            }
-            Show("NoMatches", rows.Count > 0 && view.Count == 0);
-            Text("NoMatches").Text = sizeMatches == 0 ? "当前类型或大小条件下没有结果，点击「显示全部」可清除筛选" :
-                query.Length > 0 ? "没有找到匹配的文件，试试其他关键词" :
-                filter == 3 ? "试压后，预计节省至少 5% 的文件会显示在这里" :
-                filter == 4 ? "压缩完成的文件会显示在这里" :
-                filter == 5 ? "当前列表没有待复核的项目" : "当前扫描结果中没有这类文件";
-            allCheck.IsEnabled = available != 0;
-            allCheck.IsChecked = visible == 0 ? (bool?)false : (visible == available ? (bool?)true : null);
-            Text("Selection").Text = "已选 " + chosen.ToString("N0") + " 项  ·  " + Display.Size(bytes) +
-                (chosen == visible ? "" : "  （含隐藏 " + (chosen - visible) + " 项）");
-            Text("Summary").Text = tested > 0 ? "预计减小 " + Display.Size(saved) +
-                (tested == chosen ? "" : "  ·  已试压 " + tested + " 项") :
-                (done > 0 && chosen == 0 ? "点击行尾的 ··· 查看文件位置" : "勾选后可试压，或直接压缩");
-            bool prioritizeReview = flagged > 0 && (good == 0 || filter == 5);
-            Show("PickReview", prioritizeReview);
-            Show("Recommend", good > 0 && !prioritizeReview);
-            SetEnabled("Recommend", good > 0 && !Busy);
-            SetEnabled("Inspect", chosen > 0 && !Busy);
-            SetEnabled("Trial", chosen > 0 && !Busy);
-            SetEnabled("Compress", chosen > 0 && !Busy);
-        }
-
         void Activity(string message)
         {
             Text("ActivityText").Text = message;
             Text("ActivityText").ToolTip = message;
         }
 
-        CancellationToken Begin(string message, bool scan)
+        bool scanning, saving;
+        void LockQueue(bool locked)
+        {
+            table.Tag = !locked;
+            if (viewer != null) Viewer<Button>("ExcludePreview").IsEnabled = !locked;
+            if (viewer != null) Viewer<CheckBox>("Mark").IsEnabled = !locked && previewRow != null && previewRow.CanSelect;
+            SetEnabled("ClearSelection", !locked);
+            SetEnabled("PickLarge", !locked);
+            SetEnabled("PickReview", !locked);
+            SetEnabled("Recommend", !locked);
+            allCheck.IsEnabled = !locked && counts.available > 0 && !projecting;
+        }
+
+        CancellationToken Begin(string message, bool scan, bool write = false)
         {
             active = new CancellationTokenSource();
-            searchTimer.Stop();
-            SetEnabled("Settings", false);
-            SetEnabled("FilterBar", false);
-            SetEnabled("SearchPanel", false);
-            SetEnabled("Rates", false);
-            SetEnabled("ScreenPhotos", false);
-            Show("PickLarge", false);
+            scanning = scan;
+            saving = write;
+            LockQueue(write);
+            if (scan)
+            {
+                ClearSelection();
+                ClearUndo();
+                searchTimer.Stop();
+                CancelProjection();
+                CancelReads();
+                ClosePreview();
+            }
+            Interacted();
+            SetEnabled("Settings", !scan);
+            SetEnabled("UndoStrip", !write && !scan);
+            SetEnabled("Scan", false);
+            SetEnabled("CompressionOptions", false);
+            SetEnabled("ExcludeFolders", !scan && !write);
+            SetEnabled("FilterBar", !scan);
+            SetEnabled("SearchPanel", !scan);
+            SetEnabled("Rates", !scan && !write && videoRead == null);
+            SetEnabled("ScreenPhotos", !scan && !write && photoRead == null);
             Show("Report", false);
             Show("Reset", false);
-            SetEnabled("Table", false);
+            SetEnabled("Table", !scan);
             SetEnabled("Inspect", false);
             SetEnabled("Trial", false);
             SetEnabled("Compress", false);
@@ -260,25 +183,30 @@ namespace LightPress
         {
             active.Dispose();
             active = null;
-            SetEnabled("Settings", true);
-            SetEnabled("FilterBar", true);
-            SetEnabled("SearchPanel", true);
-            SetEnabled("Rates", true);
-            SetEnabled("ScreenPhotos", true);
+            scanning = saving = false;
+            LockQueue(false);
+            PauseForSave(false);
+            foreach (string control in new[] { "Settings", "UndoStrip", "Scan", "CompressionOptions", "ExcludeFolders", "FilterBar",
+                                                "SearchPanel", "Table" }) SetEnabled(control, true);
             Show("Report", scanStats != null);
-            SetEnabled("Table", true);
             Show("Progress", false);
             Show("Stop", false);
             Activity(message);
-            query = search.Text.Trim();
-            if (skipRefresh) Totals();
-            else Refresh();
-            if (closeAfterStop) Window.Close();
+            if (skipRefresh || (filter <= 2 && order != "ReviewOrder" && order != "After" &&
+                order != "Ratio" && order != "Status")) Totals();
+            else Refresh(true);
+            CloseWhenIdle();
+        }
+
+        void CloseWhenIdle()
+        {
+            if (closeAfterStop && !Busy && !Reading)
+                Window.Dispatcher.BeginInvoke(new Action(() => Window.Close()));
         }
 
         void Stop()
         {
-            if (!Busy) return;
+            if (!Busy) { CancelReads(); return; }
             SetEnabled("Stop", false);
             Btn("Stop").Content = "正在停止";
             active.Cancel();
@@ -286,12 +214,16 @@ namespace LightPress
 
         void OnClosing(object sender, CancelEventArgs e)
         {
-            if (!Busy) return;
+            if (!Busy && !Reading) return;
             e.Cancel = true;
+            if (closeAfterStop) return;
             if (MessageBox.Show(Window, "停止当前任务并退出？已完成的文件会保留。", "轻压",
                     MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-            if (Busy) { closeAfterStop = true; Stop(); }
-            else e.Cancel = false;
+            closeAfterStop = true;
+            CancelReads();
+            if (Busy) Stop();
+            if (!Busy && !Reading) e.Cancel = false;
+            else Window.IsEnabled = false;
         }
 
         long Limit(string name, string field)
@@ -312,12 +244,17 @@ namespace LightPress
             catch (ArgumentException ex) { Notice(ex.Message); return; }
             if (minPhoto < 0 && minVideo < 0) { Notice("请至少选择一种文件类型。"); return; }
 
+            if (Reading && MessageBox.Show(Window, "重新扫描将停止正在读取的后台任务，并替换当前列表。继续吗？",
+                "重新扫描", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             trialCache.Clear();
             var token = Begin("正在读取目录…", true);
+            var rules = exclusions;
+            scannedWith = rules;
             Show("Table", false);
             Show("NoMatches", false);
             Show("FilterBar", false);
             Show("SearchPanel", false);
+            Show("ThumbMode", false);
             Show("Rates", false);
             Show("ScreenPhotos", false);
             Show("LocalTag", true);
@@ -337,7 +274,7 @@ namespace LightPress
             string message = "";
             try
             {
-                await Task.Run(() => scanner.Run(selected, token, report));
+                await Task.Run(() => scanner.Run(selected, token, report, rules));
                 message = (token.IsCancellationRequested ? "扫描已停止" : "扫描完成") +
                     string.Format("  ·  图片 {0:N0} 张  ·  视频 {1:N0} 个  ·  共 {2}",
                         scanner.Stats.Photos, scanner.Stats.Videos, Display.Size(scanner.Found.Sum(x => x.Bytes)));
@@ -352,7 +289,7 @@ namespace LightPress
             finally
             {
                 SetResults(scanner.Found, scanner.Stats.Stopped, scanner.Stats);
-                Finish(message);
+                Finish(message, true);
             }
         }
 
@@ -367,8 +304,8 @@ namespace LightPress
 
         internal async Task Inspect()
         {
-            if (Busy || view == null) return;
-            var items = rows.Where(x => x.Chosen).ToList();
+            if (Busy || view == null || projecting) return;
+            var items = rows.Where(x => x.Chosen && !x.Excluded).ToList();
             if (items.Count == 0) return;
             var token = Begin("正在抽样…", false);
             int completed = 0, review = 0, failed = 0;
@@ -379,9 +316,11 @@ namespace LightPress
             var videos = items.Where(x => x.Video).ToList();
             string latestName = "";
 
+            bool uiDraining = true;
             Action drain = () => {
                 InspectOutput item;
-                while (queue.TryDequeue(out item))
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while ((!uiDraining || watch.ElapsedMilliseconds < 6) && queue.TryDequeue(out item))
                 {
                     item.Row.SetAnalysis(item.Result);
                     completed++;
@@ -399,6 +338,7 @@ namespace LightPress
 
             Action<Media> runOne = row => {
                 token.ThrowIfCancellationRequested();
+                if (row.Excluded) return;
                 Inspection result = null;
                 try
                 {
@@ -455,6 +395,7 @@ namespace LightPress
             finally
             {
                 uiTimer.Stop();
+                uiDraining = false;
                 drain();
                 if (cacheDirty != 0) ThreadPool.QueueUserWorkItem(state => resultCache.Save());
                 if (message.Length == 0)
@@ -476,7 +417,7 @@ namespace LightPress
         internal async Task Process(bool trial)
         {
             if (Busy) return;
-            var items = rows.Where(x => x.Chosen).ToList();
+            var items = rows.Where(x => x.Chosen && !x.Excluded).ToList();
             if (items.Count == 0) return;
             bool replace = On("Overwrite");
             if (items.All(x => x.Video) && !encoder.Available)
@@ -497,7 +438,7 @@ namespace LightPress
 
             var reservations = new PathReservation();
             var processor = new Processor(Quality, replace, trial, encoder, trialCache, reservations);
-            var token = Begin(trial ? "准备试压…" : "准备压缩…", false);
+            var token = Begin(trial ? "准备试压…" : "准备压缩…", false, !trial);
             int complete = 0, low = 0, skipped = 0, failed = 0;
             long gain = 0;
             string message = "";
@@ -510,9 +451,11 @@ namespace LightPress
             var photos = items.Where(x => !x.Video).ToList();
             var videos = items.Where(x => x.Video).ToList();
 
+            bool batching = true;
             Action drain = () => {
                 ProcessUpdate upd;
-                while (queue.TryDequeue(out upd))
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                while ((!batching || watch.ElapsedMilliseconds < 7) && queue.TryDequeue(out upd))
                 {
                     if (upd.Done != null)
                     {
@@ -521,6 +464,7 @@ namespace LightPress
                         if (applied.TryAdd(upd.Row, 0))
                         {
                             upd.Done.Apply(upd.Row);
+                            if (upd.Row == previewRow && viewer != null) Preview(upd.Row, false, true);
                             if (upd.Done.Status == State.Skipped) skipped++;
                             else if (upd.Done.Status == State.Error) failed++;
                             else if (upd.Done.Status == State.LittleGain) low++;
@@ -537,6 +481,7 @@ namespace LightPress
                     }
                 }
                 int doneCount = complete + low + skipped + failed;
+                if (saving) PaintSelection();
                 bar.Value = (double)doneCount / items.Count;
                 string prefix = Math.Min(doneCount + 1, items.Count) + " / " + items.Count;
                 Activity(prefix + (latestStage.Length == 0 ? "" : "   ·   " + latestStage));
@@ -548,6 +493,15 @@ namespace LightPress
 
             try
             {
+                if (!trial)
+                {
+                    PauseForSave(true);
+                    while (HasActiveReaders())
+                    {
+                        Activity("正在等待读取中的文件释放…");
+                        await Task.Delay(60, token);
+                    }
+                }
                 var tasks = new List<Task>();
                 if (photos.Count > 0)
                 {
@@ -556,6 +510,7 @@ namespace LightPress
                         m => MemoryBudgetPool.EstimatePhotoBytes(m, MemoryBudgetPool.DefaultMaxBudget),
                         row => {
                             token.ThrowIfCancellationRequested();
+                            if (row.Excluded) return;
                             inFlight.TryAdd(row, 0);
                             string label = trial ? "试压中" : "压缩中";
                             queue.Enqueue(new ProcessUpdate { Row = row, Working = true, WorkingText = label });
@@ -571,6 +526,7 @@ namespace LightPress
                 }
 
                 await Task.WhenAll(tasks.ToArray());
+                batching = false;
                 drain();
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
                     "  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
@@ -580,6 +536,7 @@ namespace LightPress
             }
             catch (OperationCanceledException)
             {
+                batching = false;
                 drain();
                 message = "已停止  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
                     "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
@@ -589,6 +546,7 @@ namespace LightPress
             finally
             {
                 uiTimer.Stop();
+                batching = false;
                 drain();
                 // Reset all in-flight Working rows that were not already saved/applied.
                 foreach (var kv in inFlight.Keys)
@@ -624,6 +582,7 @@ namespace LightPress
                     Media row;
                     while (!token.IsCancellationRequested && workQueue.TryDequeue(out row))
                     {
+                        if (row.Excluded) continue;
                         Media current = row; // capture per-iteration local for Stage 2 progress & Stage 3 Task
                         inFlight.TryAdd(current, 0);
                         string workLabel = trial ? "试压中" : "编码中";

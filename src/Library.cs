@@ -65,6 +65,27 @@ namespace LightPress
         public DateTime ModifiedUtc { get; private set; }
         public string Name { get; private set; }
         public string Folder { get; private set; }
+        public string OriginalPath { get { return Backup ?? MediaPaths.ForIO(Source); } }
+        public string ThumbnailPath { get { return Video ? null : OriginalPath; } }
+        public string FolderLabel
+        {
+            get
+            {
+                if (Folder.Length <= 35) return Folder;
+                return Folder.Substring(0, 3) + "…" + Folder.Substring(Folder.Length - 30);
+            }
+        }
+        public string AttributesLine
+        {
+            get
+            {
+                if (Facts != null || Picture != null || (Analysis != null && Analysis.PhotoInfo != null)) return Subtitle;
+                return Path.GetExtension(Name).TrimStart('.').ToUpperInvariant() + "  ·  " +
+                    ModifiedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+            }
+        }
+        internal volatile bool Excluded;
+        internal bool InView;
         public string Size { get { return Display.Size(Bytes); } }
         public State Status { get; private set; }
         public long After { get; private set; }
@@ -136,7 +157,7 @@ namespace LightPress
             get { return chosen; }
             set
             {
-                if (chosen == value || (value && !CanSelect)) return;
+                if (chosen == value || (value && (!CanSelect || Excluded))) return;
                 chosen = value;
                 Notify("Chosen");
             }

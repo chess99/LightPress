@@ -25,6 +25,7 @@ namespace LightPress
 
         readonly string cachePath;
         readonly object gate = new object();
+        readonly object writer = new object();
         readonly Dictionary<string, Record> map = new Dictionary<string, Record>(StringComparer.Ordinal);
         bool loaded;
         bool dirty;
@@ -170,19 +171,27 @@ namespace LightPress
 
         internal void Save()
         {
+            lock (writer) SaveSnapshot();
+        }
+
+        void SaveSnapshot()
+        {
             if (!Enabled || string.IsNullOrEmpty(cachePath)) return;
             List<KeyValuePair<string, Record>> snapshot;
             lock (gate)
             {
                 if (!dirty || !loaded) return;
-                snapshot = new List<KeyValuePair<string, Record>>(map);
-                if (snapshot.Count > MaxEntries)
+                var entries = new List<KeyValuePair<string, Record>>(map);
+                if (entries.Count > MaxEntries)
                 {
-                    snapshot.Sort((a, b) => b.Value.LastAccessTicks.CompareTo(a.Value.LastAccessTicks));
-                    snapshot.RemoveRange(MaxEntries, snapshot.Count - MaxEntries);
+                    entries.Sort((a, b) => b.Value.LastAccessTicks.CompareTo(a.Value.LastAccessTicks));
+                    entries.RemoveRange(MaxEntries, entries.Count - MaxEntries);
                     map.Clear();
-                    foreach (var kv in snapshot) map[kv.Key] = kv.Value;
+                    foreach (var kv in entries) map[kv.Key] = kv.Value;
                 }
+                snapshot = entries.ConvertAll(kv => new KeyValuePair<string, Record>(kv.Key, new Record {
+                    LastAccessTicks = kv.Value.LastAccessTicks, Video = kv.Value.Video, Analysis = kv.Value.Analysis
+                }));
                 dirty = false;
             }
 

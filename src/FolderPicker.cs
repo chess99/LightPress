@@ -40,7 +40,7 @@ namespace LightPress
             void GetDisplayName(uint mode, [MarshalAs(UnmanagedType.LPWStr)] out string path);
         }
 
-        public static string Pick(IntPtr owner)
+        public static string Pick(IntPtr owner, string title = "选择扫描文件夹")
         {
             var dialog = (FileDialog)new OpenDialog();
             try
@@ -48,7 +48,7 @@ namespace LightPress
                 uint flags;
                 dialog.GetOptions(out flags);
                 dialog.SetOptions(flags | 0x20 | 0x40 | 0x800 | 0x2000000); // folders, filesystem, must exist, no recent
-                dialog.SetTitle("选择扫描文件夹");
+                dialog.SetTitle(title);
                 int hr = dialog.Show(owner);
                 if (hr == unchecked((int)0x800704C7)) return null;
                 Marshal.ThrowExceptionForHR(hr);

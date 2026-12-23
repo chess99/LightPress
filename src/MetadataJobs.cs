@@ -24,6 +24,53 @@ namespace LightPress
             metadataPhoto = isMetadataPhoto;
         }
 
+        // Snapshot mutable sort keys exactly once. Concurrent metadata updates
+        // cannot change comparisons in the middle of List.Sort.
+        struct Entry
+        {
+            internal Media Row;
+            internal double Key, Secondary;
+            internal bool Large;
+        }
+
+        internal static void SortSnapshot(List<Media> items, string field, ListSortDirection dir, bool peers, CancellationToken token)
+        {
+            var ranked = new Entry[items.Count];
+            for (int i = 0; i < items.Count; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var row = items[i];
+                var entry = new Entry { Row = row };
+                var picture = row.Picture;
+                var group = row.Peers;
+                switch (field)
+                {
+                    case "BitsPerSecond": var vf = row.Facts; entry.Key = vf == null ? 0 : vf.BitsPerSecond; break;
+                    case "PixelBits": entry.Key = picture == null ? 0 : picture.BitsPerPixel; break;
+                    case "DensityRatio":
+                        entry.Secondary = picture == null ? 0 : picture.BitsPerPixel;
+                        entry.Key = group == null || group.Median == 0 ? 0 : entry.Secondary / group.Median;
+                        entry.Large = group != null && group.Outlier(entry.Secondary);
+                        break;
+                    case "ReviewOrder": entry.Key = row.ReviewOrder; break;
+                    case "After": entry.Key = row.After; break;
+                    case "Ratio": entry.Key = row.Ratio; break;
+                    case "Status": entry.Key = (int)row.Status; break;
+                    default: entry.Key = row.Bytes; break;
+                }
+                ranked[i] = entry;
+            }
+            Array.Sort(ranked, (a,b) => {
+                int comparison = peers ? a.Large.CompareTo(b.Large) : 0;
+                if (comparison == 0) comparison = field == "Name" ?
+                    string.Compare(a.Row.Name, b.Row.Name, StringComparison.OrdinalIgnoreCase) : a.Key.CompareTo(b.Key);
+                if (peers && comparison == 0) comparison = a.Secondary.CompareTo(b.Secondary);
+                if (comparison == 0) return b.Row.Bytes.CompareTo(a.Row.Bytes);
+                return dir == ListSortDirection.Descending ? -comparison : comparison;
+            });
+            for (int i = 0; i < items.Count; i++) items[i] = ranked[i].Row;
+        }
+
         public int Compare(object x, object y)
         {
             var a = (Media)x;
@@ -68,19 +115,20 @@ namespace LightPress
         // must never prevent reading the visible videos, or vice versa.
         internal List<Media> MetadataTargets(bool video)
         {
-            var items = view.Cast<Media>().Where(x => x.Video == video && x.CanSelect).ToList();
+            var items = view.Cast<Media>().Where(x => x.Video == video && x.CanSelect && !x.Excluded).ToList();
             if (items.Any(x => x.Chosen)) items.RemoveAll(x => !x.Chosen);
             return items;
         }
 
         internal void SelectLargePhotos()
         {
-            if (Busy || view == null) return;
+            if (projecting || view == null || saving) return;
+            Interacted();
             updating = true;
             try
             {
                 foreach (var row in rows)
-                    row.Chosen = row.UnusuallyLarge && row.CanSelect && Matches(row);
+                    row.Chosen = row.UnusuallyLarge && row.CanSelect && row.InView && !row.Excluded;
             }
             finally { updating = false; }
             Totals();
@@ -88,11 +136,12 @@ namespace LightPress
 
         void ConfigureTargetButton(string name, string title, string unit, int count, int selected)
         {
-            Show(name, count > 0);
-            if (count == 0) return;
+            var job = ReadingJob(name == "Rates");
+            Show(name, count > 0 && job == null);
+            if (count == 0 || job != null) return;
             string total = (selected == 0 ? count : selected).ToString("N0");
             var button = Btn(name);
-            button.Content = title + " (" + total + ")";
+            button.Content = table.ActualWidth > 0 && table.ActualWidth < 720 ? title : title + " (" + total + ")";
             button.ToolTip = (selected == 0 ? "当前列表的 " : "当前列表勾选的 ") + total + unit +
                 (name == "Rates" ? "。按码率排序，不转码。" : "。按格式和像素数分组比较每像素占用，不压缩。");
         }
@@ -100,10 +149,7 @@ namespace LightPress
         void SortMetadata(bool video)
         {
             string field = video ? "BitsPerSecond" : "DensityRatio";
-            view.SortDescriptions.Clear();
-            view.CustomSort = new FastMediaComparer(field, ListSortDirection.Descending, !video);
-            foreach (DataGridColumn col in table.Columns)
-                col.SortDirection = col.SortMemberPath == field ? (ListSortDirection?)ListSortDirection.Descending : null;
+            SortBy(field, ListSortDirection.Descending, !video);
         }
 
         internal void InvokeTableSortingForTest(DataGridColumn col)
@@ -124,10 +170,8 @@ namespace LightPress
             var nextDir = col.SortDirection == ListSortDirection.Descending
                 ? ListSortDirection.Ascending
                 : ListSortDirection.Descending;
-            foreach (DataGridColumn other in table.Columns) other.SortDirection = null;
-            col.SortDirection = nextDir;
-            view.SortDescriptions.Clear();
-            view.CustomSort = new FastMediaComparer(col.SortMemberPath, nextDir, false);
+            Interacted();
+            SortBy(col.SortMemberPath, nextDir, false);
         }
 
         sealed class MetadataResult
@@ -138,120 +182,267 @@ namespace LightPress
             internal string Error;
         }
 
-        async Task ReadMetadata(bool video)
+        sealed class MetadataRun
         {
-            if (Busy || view == null) return;
-            if (video && !encoder.CanProbe)
+            internal readonly bool Video;
+            internal string Prefix { get { return Video ? "Video" : "Photo"; } }
+            internal string Title { get { return Video ? "读取码率" : "图片初筛"; } }
+            internal readonly CancellationTokenSource Cancellation = new CancellationTokenSource();
+            internal readonly ConcurrentQueue<MetadataResult> Queue = new ConcurrentQueue<MetadataResult>();
+            internal readonly List<Media> Targets;
+            internal readonly int Interaction;
+            internal int Reading, Dirty, Finished, Failed, Ignored, TotalRates;
+            internal bool Paused, Writing, Grouping;
+            internal volatile bool Hold;
+            internal bool Current { get { return !Cancellation.IsCancellationRequested; } }
+
+            internal MetadataRun(bool video, List<Media> items, int interaction)
             {
-                Notice("读取码率需要 ffprobe.exe。请将工具目录加入 PATH 或设置 LIGHTPRESS_FFMPEG_DIR 后重启。");
-                return;
+                Video = video;
+                Targets = items;
+                Interaction = interaction;
             }
-            var items = MetadataTargets(video);
-            if (items.Count == 0) return;
-            string operation = video ? "读取码率" : "图片初筛";
-            var token = Begin(operation + "  0 / " + items.Count.ToString("N0"), false);
-            var queue = new ConcurrentQueue<MetadataResult>();
-            int finished = 0, failed = 0;
-            int cacheDirty = 0;
-            string error = null;
+        }
 
-            // Zero-lock async UI drain: background workers enqueue silently and never
-            // block on Dispatcher.Invoke. A single view refresh happens at completion.
-            Action drain = () => {
-                MetadataResult result;
-                while (queue.TryDequeue(out result))
-                {
-                    if (video) result.Row.SetFactsSilent(result.Video, result.Error);
-                    else result.Row.SetPictureSilent(result.Photo, result.Error);
-                    finished++;
-                    if (result.Error != null) failed++;
-                }
-                Find<ProgressBar>("Progress").Value = (double)finished / items.Count;
-                Activity(string.Format("{0}  {1:N0} / {2:N0}", operation, finished, items.Count));
-            };
-            var uiTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(100) };
-            uiTimer.Tick += (s, e) => drain();
-            uiTimer.Start();
+        MetadataRun photoRead, videoRead;
+        int groupEpoch;
+        bool Reading { get { return videoRead != null || photoRead != null; } }
+        MetadataRun ReadingJob(bool video) { return video ? videoRead : photoRead; }
 
+        void CancelReads()
+        {
+            StopRead(false);
+            StopRead(true);
+        }
+
+        internal void StopRead(bool video)
+        {
+            var job = ReadingJob(video);
+            if (job == null || !job.Current) return;
+            job.Cancellation.Cancel();
+            ShowReadStatus(job);
+        }
+
+        internal void PauseRead(bool video)
+        {
+            var job = ReadingJob(video);
+            if (job == null || !job.Current || job.Grouping) return;
+            job.Paused = !job.Paused;
+            job.Hold = job.Paused || job.Writing;
+            ShowReadStatus(job);
+        }
+
+        void PauseForSave(bool writing)
+        {
+            foreach (var job in new[] { photoRead, videoRead })
+            {
+                if (job == null) continue;
+                job.Writing = writing;
+                job.Hold = writing || job.Paused;
+                ShowReadStatus(job);
+            }
+        }
+
+        bool HasActiveReaders()
+        {
+            return (photoRead != null && Volatile.Read(ref photoRead.Reading) > 0) ||
+                   (videoRead != null && Volatile.Read(ref videoRead.Reading) > 0);
+        }
+
+        void ShowReadStatus(MetadataRun job)
+        {
+            if (ReadingJob(job.Video) != job) return;
+            string id = job.Prefix;
+            string stage = !job.Current ? "停止中" : job.Grouping ? "正在分组" :
+                job.Writing ? "等待保存" : job.Paused ? "已暂停" : "";
+            string progress = string.Format("{0:N0} / {1:N0}", job.Finished, job.Targets.Count);
+            Text(id + "State").Text = job.Title + "  " + progress + (stage == "" ? "" : "  ·  " + stage);
+            Text(id + "State").ToolTip = job.Title + "  " + progress + "  ·  失败 " + job.Failed + "  ·  排除 " + job.Ignored;
+            Find<ProgressBar>(id + "Progress").Value = (double)job.Finished / job.Targets.Count;
+            Btn(id + "Pause").Content = job.Paused ? "继续" : "暂停";
+            SetEnabled(id + "Pause", job.Current && !job.Grouping && !job.Writing);
+            SetEnabled(id + "Stop", job.Current);
+        }
+
+        void ReadOne(MetadataRun job, Media row, CancellationToken token)
+        {
+            var result = new MetadataResult { Row = row };
             try
             {
-                int dop = Math.Max(1, Math.Min(Environment.ProcessorCount, 12));
-                var options = new ParallelOptions { MaxDegreeOfParallelism = dop, CancellationToken = token };
-                await Task.Run(() => Parallel.ForEach(items, options, row => {
-                    var result = new MetadataResult { Row = row };
-                    try
+                if (job.Video)
+                {
+                    Processor.CheckSource(row);
+                    VideoFacts cached;
+                    if (row.Facts != null) result.Video = row.Facts;
+                    else if (resultCache.TryGetVideoFacts(row, out cached)) result.Video = cached;
+                    else
                     {
-                        if (video)
+                        bool fallback;
+                        result.Video = encoder.ReadFacts(row, token, out fallback);
+                        if (fallback && result.Video != null)
                         {
-                            if (row.Facts != null)
-                            {
-                                Processor.CheckSource(row);
-                                result.Video = row.Facts;
-                            }
-                            else
-                            {
-                                Processor.CheckSource(row);
-                                VideoFacts cached;
-                                if (resultCache.TryGetVideoFacts(row, out cached))
-                                {
-                                    result.Video = cached;
-                                }
-                                else
-                                {
-                                    bool usedFallback;
-                                    result.Video = encoder.ReadFacts(row, token, out usedFallback);
-                                    if (usedFallback && result.Video != null)
-                                    {
-                                        resultCache.PutVideoFacts(row, result.Video);
-                                        Interlocked.Exchange(ref cacheDirty, 1);
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            if (row.Picture != null)
-                            {
-                                Processor.CheckSource(row);
-                                result.Photo = row.Picture;
-                            }
-                            else result.Photo = PhotoFacts.Read(row, token);
+                            resultCache.PutVideoFacts(row, result.Video);
+                            Interlocked.Exchange(ref job.Dirty, 1);
                         }
                     }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception ex) { result.Error = ex.Message; }
-                    queue.Enqueue(result);
-                }));
+                }
+                else if (row.Picture != null)
+                {
+                    Processor.CheckSource(row);
+                    result.Photo = row.Picture;
+                }
+                else result.Photo = PhotoFacts.Read(row, token);
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { result.Error = ex.Message; }
+            job.Queue.Enqueue(result);
+        }
+
+        async Task ReadWorkers(MetadataRun job)
+        {
+            int next = -1;
+            var token = job.Cancellation.Token;
+            int threads = Math.Min(job.Targets.Count, Math.Max(1, Math.Min(Environment.ProcessorCount, job.Video ? 4 : 8)));
+            var workers = new Task[threads];
+            for (int i = 0; i < workers.Length; i++)
+                workers[i] = Task.Run(async () => {
+                    while (true)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        // Backpressure matters for cached headers: do not enqueue the whole library.
+                        if (job.Hold || job.Queue.Count > 2048)
+                        {
+                            await Task.Delay(30, token).ConfigureAwait(false);
+                            continue;
+                        }
+                        Interlocked.Increment(ref job.Reading);
+                        try
+                        {
+                            if (job.Hold) continue;
+                            int index = Interlocked.Increment(ref next);
+                            if (index >= job.Targets.Count) return;
+                            var row = job.Targets[index];
+                            if (row.Excluded || !row.CanSelect) job.Queue.Enqueue(new MetadataResult { Row = row });
+                            else ReadOne(job, row, token);
+                        }
+                        finally { Interlocked.Decrement(ref job.Reading); }
+                    }
+                });
+            await Task.WhenAll(workers);
+        }
+
+        bool PumpResults(MetadataRun job)
+        {
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            MetadataResult result;
+            while (timer.ElapsedMilliseconds < 6 && job.Queue.TryDequeue(out result))
+            {
+                job.Finished++;
+                if (result.Row.Excluded || !result.Row.CanSelect ||
+                    (result.Photo == null && result.Video == null && result.Error == null))
+                { job.Ignored++; continue; }
+                if (result.Error != null) job.Failed++;
+                if (result.Video != null && result.Video.Total) job.TotalRates++;
+                if (job.Video) result.Row.SetFacts(result.Video, result.Error);
+                else result.Row.SetPicture(result.Photo, result.Error);
+                if (result.Row == previewRow) PaintImage();
+            }
+            ShowReadStatus(job);
+            return !job.Queue.IsEmpty;
+        }
+
+        // Group off-thread, publish in short batches. A newer scan, exclusion or
+        // screening run invalidates the calculation even if its I/O just ended.
+        internal async Task Regroup()
+        {
+            var library = rows;
+            int epoch = ++groupEpoch;
+            var assignments = await Task.Run(() => PhotoComparison.Calculate(library));
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            foreach (var pair in assignments)
+            {
+                if (epoch != groupEpoch || library != rows) return;
+                if (!pair.Key.Excluded && pair.Key.CanSelect) pair.Key.SetComparison(pair.Value);
+                if (watch.ElapsedMilliseconds >= 6)
+                {
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    watch.Restart();
+                }
+            }
+        }
+
+        async Task ReadMetadata(bool video)
+        {
+            if (scanning || saving || projecting || view == null || ReadingJob(video) != null) return;
+            var items = MetadataTargets(video);
+            if (items.Count == 0) return;
+            var library = rows;
+            if (!video) groupEpoch++;
+            Interacted();
+            var job = new MetadataRun(video, items, interaction);
+            if (video) videoRead = job; else photoRead = job;
+            Show(job.Prefix + "Job", true);
+            ShowReadStatus(job);
+            Show("Activity", true);
+            Totals();
+
+            string error = null;
+            var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(65) };
+            timer.Tick += (s, e) => {
+                if (library == rows && !scanning) PumpResults(job);
+            };
+            timer.Start();
+            try
+            {
+                await Dispatcher.Yield(DispatcherPriority.Background);
+                try { await ReadWorkers(job); }
+                catch (OperationCanceledException) { }
+                catch (Exception ex) { error = ex.GetBaseException().Message; }
+                timer.Stop();
+                while (library == rows && !scanning && PumpResults(job))
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                if (!video && library == rows && !scanning)
+                {
+                    job.Grouping = true;
+                    ShowReadStatus(job);
+                    await Regroup();
+                }
+            }
             catch (Exception ex) { error = ex.GetBaseException().Message; }
             finally
             {
-                uiTimer.Stop();
-                drain();
-                if (!video) PhotoComparison.Group(rows, true);
-                SortMetadata(video);
-                if (cacheDirty != 0) ThreadPool.QueueUserWorkItem(state => resultCache.Save());
-                string message = (token.IsCancellationRequested ? "已停止  ·  " : "") +
-                    string.Format("{0}  {1:N0} / {2:N0} {3}", operation, finished - failed, items.Count,
-                        video ? "个视频" : "张图片");
-                if (failed > 0) message += "  ·  失败 " + failed.ToString("N0");
-                if (finished < items.Count)
-                    message += "  ·  未读取 " + (items.Count - finished).ToString("N0");
-                else if (video)
+                timer.Stop();
+                if (job.Dirty != 0) ThreadPool.QueueUserWorkItem(state => resultCache.Save());
+                bool stopped = !job.Current;
+                job.Cancellation.Dispose();
+                if (video) videoRead = null; else photoRead = null;
+                Show(job.Prefix + "Job", false);
+                if (rows == library && !scanning)
                 {
-                    if (items.Any(item => item.Facts != null && item.Facts.Total)) message += "  ·  ≈ 含音频的总码率";
+                    string message = (stopped ? "已停止  ·  " : "") + string.Format("{0}  {1:N0} / {2:N0} {3}",
+                        job.Title, job.Finished - job.Failed - job.Ignored, items.Count, video ? "个视频" : "张图片");
+                    if (job.Failed > 0) message += "  ·  失败 " + job.Failed.ToString("N0");
+                    if (job.Ignored > 0) message += "  ·  排除 " + job.Ignored.ToString("N0");
+                    if (job.Finished < items.Count) message += "  ·  未读取 " + (items.Count - job.Finished).ToString("N0");
+                    else if (job.TotalRates > 0) message += "  ·  ≈ 含音频的总码率";
+                    else if (!video)
+                    {
+                        int large = items.Count(x => !x.Excluded && x.UnusuallyLarge);
+                        int insufficient = items.Count(x => !x.Excluded && x.Peers != null && x.Peers.Count < PhotoComparison.Minimum);
+                        message += "  ·  同组偏大 " + large.ToString("N0") + " 张";
+                        if (insufficient > 0) message += "  ·  样本不足 " + insufficient.ToString("N0") + " 张";
+                    }
+                    if (!Busy) Activity(error == null ? message : "读取中断：" + error);
+                    if (!Busy && !stopped && error == null && interaction == job.Interaction && !projecting)
+                        SortMetadata(video);
+                    else if (video ? order == "BitsPerSecond" : order == "DensityRatio" || order == "PixelBits")
+                        Refresh(true);
+                    else Totals();
                 }
-                else
-                {
-                    int large = items.Count(x => x.UnusuallyLarge);
-                    int smallGroup = items.Count(x => x.Peers != null && x.Peers.Count < PhotoComparison.Minimum);
-                    message += "  ·  同组偏大 " + large.ToString("N0") + " 张";
-                    if (smallGroup > 0) message += "  ·  样本不足 " + smallGroup.ToString("N0") + " 张";
-                }
-                Finish(error == null ? message : "读取中断：" + error, true);
-                if (!closeAfterStop && view.Count != 0) table.ScrollIntoView(view.GetItemAt(0));
+                else if (!scanning) Totals();
+                CloseWhenIdle();
             }
+            if (library == rows) await ViewReady;
         }
     }
 }
