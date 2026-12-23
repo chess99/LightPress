@@ -51,6 +51,13 @@ namespace LightPress
                 win.Find<Button>("Stop").Visibility = Visibility.Collapsed;
                 win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  预计可省 ≥5% 的有 3 项，收益低 1 项";
                 Shot(win, "results");
+                Theme.Apply(win.Window, true);
+                Shot(win, "night", 1430, 884);
+                Theme.Apply(win.Window, false);
+                Shot(win, "day", 1430, 884);
+                win.Find<Button>("Options").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Shot(win, "advanced", 1430, 1050);
+                win.Find<Button>("Options").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Shot(win, "compact", 974, 630);
                 Console.WriteLine("PASS WPF layouts");
                 RunCore();

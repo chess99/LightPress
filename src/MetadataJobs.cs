@@ -67,16 +67,16 @@ namespace LightPress
             internal string Error;
         }
 
-        async Task ReadMetadata(bool video)
+        async Task<bool> ReadMetadata(bool video, List<Media> missing = null)
         {
-            if (Busy || view == null) return;
+            if (Busy || view == null) return false;
             if (video && !encoder.CanProbe)
             {
                 Notice("读取码率需要 ffprobe.exe。请将工具目录加入 PATH 或设置 LIGHTPRESS_FFMPEG_DIR 后重启。");
-                return;
+                return missing != null;
             }
-            var items = MetadataTargets(video);
-            if (items.Count == 0) return;
+            var items = missing ?? MetadataTargets(video);
+            if (items.Count == 0) return true;
             string operation = video ? "读取码率" : "图片初筛";
             var token = Begin(operation + "  0 / " + items.Count.ToString("N0"), false);
             var queue = new ConcurrentQueue<MetadataResult>();
@@ -128,7 +128,7 @@ namespace LightPress
             {
                 flush();
                 if (!video) PhotoComparison.Group(rows);
-                SortMetadata(video);
+                if (missing == null) SortMetadata(video);
                 string message = (token.IsCancellationRequested ? "已停止  ·  " : "") +
                     string.Format("{0}  {1:N0} / {2:N0} {3}", operation, finished - failed, items.Count,
                         video ? "个视频" : "张图片");
@@ -149,6 +149,7 @@ namespace LightPress
                 Finish(error == null ? message : "读取中断：" + error);
                 if (!closeAfterStop && view.Count != 0) table.ScrollIntoView(view.GetItemAt(0));
             }
+            return !token.IsCancellationRequested && error == null;
         }
     }
 }

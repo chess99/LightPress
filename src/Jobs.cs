@@ -65,6 +65,7 @@ namespace LightPress
 
         internal void SetResults(List<Media> results, bool stopped = false, ScanStats stats = null)
         {
+            anchor = null;
             scanStats = stats;
             foreach (var old in rows) old.PropertyChanged -= Changed;
             rows = results;
@@ -415,7 +416,7 @@ namespace LightPress
             var token = Begin(trial ? "准备试压…" : "准备压缩…", false);
             int complete = 0, low = 0, skipped = 0, failed = 0;
             long gain = 0;
-            string message = "";
+            string message = "", firstIssue = "";
             try
             {
                 foreach (Media row in items)
@@ -438,6 +439,8 @@ namespace LightPress
                             }));
                         }));
                         result.Apply(row);
+                        if ((result.Status == State.Skipped || result.Status == State.Error) && firstIssue.Length == 0)
+                            firstIssue = result.Message.Split('\n')[0];
                         if (result.Status == State.Skipped) skipped++;
                         else if (result.Status == State.Error) failed++;
                         else if (result.Status == State.LittleGain) low++;
@@ -452,7 +455,7 @@ namespace LightPress
                 message = (token.IsCancellationRequested ? "已停止" : (trial ? "试压完成" : "压缩完成")) +
                     "  ·  " + (trial ? "预计可省 ≥5% 的有 " + complete + " 项，收益低 " + low + " 项" :
                     "已保存 " + complete + " 项，文件减小 " + Display.Size(gain));
-                if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项";
+                if (skipped + failed != 0) message += "  ·  跳过 " + skipped + " 项，失败 " + failed + " 项  ·  " + firstIssue;
                 if (!trial && complete > 0) message += replace ? "  ·  原件已备份" : "  ·  已保留原件";
             }
             catch (Exception ex) { message = "任务中断：" + ex.Message; }

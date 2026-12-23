@@ -2,10 +2,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="轻压  ·  冗余分析" Width="612" SizeToContent="Height" MaxHeight="710"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ResizeMode="NoResize"
-        FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="#242433" Background="White"
+        FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-  <Border x:Name="Page" Padding="25,22,25,20" Background="White">
+  <Border x:Name="Page" Padding="25,22,25,20" Background="{DynamicResource Surface}">
     <StackPanel>
       <DockPanel>
         <Border DockPanel.Dock="Right" VerticalAlignment="Center" Margin="14,0,0,0" Padding="10,5"
@@ -15,7 +15,7 @@
         <TextBlock Text="{Binding FileName}" TextTrimming="CharacterEllipsis" FontSize="18"
                    VerticalAlignment="Center" FontWeight="Bold" ToolTip="{Binding FileName}"/>
       </DockPanel>
-      <TextBlock Margin="0,7,0,17" Text="{Binding Metadata}" Foreground="#656779" TextTrimming="CharacterEllipsis"
+      <TextBlock Margin="0,7,0,17" Text="{Binding Metadata}" Foreground="{DynamicResource Sub}" TextTrimming="CharacterEllipsis"
                    ToolTip="{Binding InfoTip}"/>
       <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="150" HorizontalScrollBarVisibility="Disabled">
         <TextBlock Text="{Binding Explanation}" TextWrapping="Wrap" LineHeight="22"/>
@@ -23,10 +23,10 @@
       <StackPanel Visibility="{Binding EvidenceVisibility}">
         <StackPanel Visibility="{Binding ScoreVisibility}">
           <TextBlock Text="缩小后还原到原尺寸" FontWeight="Bold" Margin="0,20,0,12" FontSize="14"/>
-          <Border BorderBrush="#E6E5EB" BorderThickness="1" CornerRadius="7">
+          <Border BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="7">
             <StackPanel>
-              <Border Background="#F5F5F8" CornerRadius="7,7,0,0" Padding="15,9">
-                <UniformGrid Rows="1" TextElement.Foreground="#656779" TextElement.FontSize="12">
+              <Border Background="{DynamicResource Muted}" CornerRadius="7,7,0,0" Padding="15,9">
+                <UniformGrid Rows="1" TextElement.Foreground="{DynamicResource Sub}" TextElement.FontSize="12">
                   <TextBlock Text="宽高比例"/>
                   <TextBlock Text="剩余像素"/>
                   <TextBlock Text="结构相似度" ToolTip="亮度块 SSIM 越接近 1，抽样区域的结构越相近"/>
@@ -36,7 +36,7 @@
               <ItemsControl ItemsSource="{Binding Scores}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Border x:Name="Row" Padding="15,8" BorderBrush="#F0EFF3" BorderThickness="0,1,0,0">
+                    <Border x:Name="Row" Padding="15,8" BorderBrush="{DynamicResource Muted}" BorderThickness="0,1,0,0">
                       <UniformGrid Rows="1" TextElement.FontFamily="Segoe UI">
                         <TextBlock Text="{Binding Scale}"/>
                         <TextBlock Text="{Binding Area}"/>
@@ -46,7 +46,7 @@
                     </Border>
                     <DataTemplate.Triggers>
                       <DataTrigger Binding="{Binding Scale}" Value="50%">
-                        <Setter TargetName="Row" Property="Background" Value="#FCF4F6"/>
+                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource Tint}"/>
                         <Setter TargetName="Row" Property="TextElement.FontWeight" Value="SemiBold"/>
                       </DataTrigger>
                     </DataTemplate.Triggers>
@@ -56,12 +56,12 @@
             </StackPanel>
           </Border>
         </StackPanel>
-        <TextBlock Margin="0,11,0,0" Text="{Binding Detail}" TextWrapping="Wrap" LineHeight="21" Foreground="#656779" FontSize="12"/>
+        <TextBlock Margin="0,11,0,0" Text="{Binding Detail}" TextWrapping="Wrap" LineHeight="21" Foreground="{DynamicResource Sub}" FontSize="12"/>
       </StackPanel>
-      <Border Height="1" Background="#E6E5EB" Margin="0,18,0,14"/>
+      <Border Height="1" Background="{DynamicResource Line}" Margin="0,18,0,14"/>
       <DockPanel>
         <Button Content="关闭" IsCancel="True" Height="32" Width="75" DockPanel.Dock="Right" Cursor="Hand"
-                Background="#242433" Foreground="White" Margin="16,0,0,0">
+                Background="{DynamicResource Ink}" Foreground="White" Margin="16,0,0,0">
           <Button.Template>
             <ControlTemplate TargetType="Button">
               <Border Background="{TemplateBinding Background}" CornerRadius="6">
@@ -70,7 +70,7 @@
             </ControlTemplate>
           </Button.Template>
         </Button>
-        <TextBlock FontSize="12" Foreground="#656779" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="20"
+        <TextBlock FontSize="12" Foreground="{DynamicResource Sub}" TextWrapping="Wrap" VerticalAlignment="Center" LineHeight="20"
                    Text="抽样不能确认原始规格。试压会保留当前尺寸和帧率，用于估算体积变化。"/>
       </DockPanel>
     </StackPanel>

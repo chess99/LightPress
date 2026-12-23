@@ -12,7 +12,28 @@ namespace LightPress
 {
     internal sealed class VideoEncoder
     {
-        const string Encode = " -c:v hevc_nvenc -preset p4 -tune hq -rc vbr -cq 21 -b:v 0";
+        internal string Codec { get; private set; }
+        internal int Cq { get; private set; }
+        internal int Preset { get; private set; }
+        internal string Description
+        {
+            get { return (Codec == "hevc" ? "H.265" : Codec == "h264" ? "H.264" : "AV1") +
+                "  ·  CQ " + Cq + "  ·  P" + Preset; }
+        }
+        internal void Configure(string codec, int cq, int preset)
+        {
+            if (codec != "hevc" && codec != "h264" && codec != "av1") throw new ArgumentException("codec");
+            if (cq < 1 || cq > 51 || preset < 1 || preset > 7) throw new ArgumentOutOfRangeException();
+            Codec = codec;
+            Cq = cq;
+            Preset = preset;
+            Available = false;
+        }
+        string Encode
+        {
+            get { return " -c:v " + Codec + "_nvenc -preset p" + Preset +
+                " -tune hq -rc vbr -cq " + Cq + " -b:v 0"; }
+        }
         const string Input = " -protocol_whitelist file,pipe -format_whitelist mov,matroska,webm,avi,asf,flv,mpegts,mpeg,mpegvideo";
         const string Cli = "-nostdin -hide_banner -v error -xerror";
         static readonly CultureInfo Invariant = CultureInfo.InvariantCulture;
@@ -28,6 +49,7 @@ namespace LightPress
 
         internal VideoEncoder(string directory, string searchPath)
         {
+            Configure("hevc", 21, 4);
             // Never implicitly execute a program from the current directory or a media folder.
             var dirs = String.IsNullOrWhiteSpace(directory) ? (searchPath ?? "").Split(';') : new[] { directory };
             foreach (string dir in dirs)
@@ -60,7 +82,7 @@ namespace LightPress
                             Encode + " -f null -", timeout.Token);
                 }
                 Available = true;
-                Diagnosis = "H.265 硬件编码测试通过 · NVENC / CQ 21 / P4\n" + ffmpeg + "\n" + ffprobe;
+                Diagnosis = Description + " 硬件编码测试通过 · NVENC\n" + ffmpeg + "\n" + ffprobe;
             }
             catch (Exception e)
             {
@@ -319,9 +341,11 @@ namespace LightPress
             // resulting physical pixels so playback also works without that metadata.
             bool swapped = video.Rotation % 180 != 0;
             string pix = (video.pix_fmt ?? "").Contains("10") ? "p010le" : "yuv420p";
+            if (pix == "p010le" && Codec == "h264") throw new Skip("请用 H.265 或 AV1 保留 10 位色深。");
+            string tag = Codec == "hevc" ? "hvc1" : Codec == "h264" ? "avc1" : "av01";
             string dest = " -map 0:v:0 -map 0:a? -map 0:s? -map_metadata 0 -c:a copy -c:s copy" +
                 Encode + " -pix_fmt " + pix + " -fps_mode passthrough" +
-                (ext == ".mp4" ? " -tag:v hvc1 -movflags +faststart -f mp4 " : " -f matroska ") + Quote(temp);
+                (ext == ".mp4" ? " -tag:v " + tag + " -movflags +faststart -f mp4 " : " -f matroska ") + Quote(temp);
             string prefix = Cli + " -n -progress pipe:1" + Input;
             sampled = trial && original.Duration > 30;
             if (sampled)
@@ -346,7 +370,7 @@ namespace LightPress
             if (!trial && outputBytes >= originalBytes) return outputBytes;
             var result = Probe(temp, token);
             var encoded = result.Video;
-            if (encoded.codec_name != "hevc" || encoded.Rotation != 0 ||
+            if (encoded.codec_name != Codec || encoded.Rotation != 0 ||
                 encoded.width != (swapped ? video.height : video.width) ||
                 encoded.height != (swapped ? video.width : video.height) ||
                 Math.Abs(original.Duration - result.Duration) > Math.Max(0.5, Math.Min(2, original.Duration * 0.01)) ||

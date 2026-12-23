@@ -84,17 +84,14 @@ namespace LightPress
             stream.Position = 0;
             var frame = Photo.ReadFrame(stream, BitmapCacheOption.None, token);
             int w = frame.PixelWidth, h = frame.PixelHeight;
+            Photo.CheckSize(w, h);
             long pixels = (long)w * h;
-            if (pixels > 120000000 || w > 65535 || h > 65535)
-                throw new Skip("图片超过 1.2 亿像素或单边尺寸限制。");
             int orientation = Photo.Orientation(frame.Metadata as BitmapMetadata);
             bool swap = orientation >= 5 && orientation <= 8;
             PhotoInfo = string.Format(CultureInfo.InvariantCulture, "{0}×{1} · {2:0.##} MP · {3:0.##} bpp",
                 swap ? h : w, swap ? w : h, pixels / 1e6, stream.Length * 8.0 / pixels);
             if (FineJpeg)
                 report.AppendLine("JPEG 首个扫描段之前的量化表步长均为 1，常见于最高质量保存。无法由此反推出历史质量或保存次数。");
-            if (pixels > 80000000)
-                report.AppendLine("超过 8,000 万像素，仅支持分析，试压和保存会跳过。");
             const int side = DetailProbe.Side;
             if (Math.Min(w, h) < 3 * side) return;
             // Read only native crops. Premultiplied values are composited over

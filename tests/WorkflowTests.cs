@@ -197,6 +197,14 @@ namespace LightPress
             MakeVideo(file, 3);
             byte[] original = File.ReadAllBytes(file);
             var trial = new Processor(95, false, true, video);
+            foreach (var codec in new[] { "h264", "av1" })
+            {
+                var alternate = new VideoEncoder();
+                alternate.Configure(codec, 24, 3);
+                if (!alternate.Detect()) { Console.WriteLine("SKIP " + codec + ": " + alternate.Diagnosis); continue; }
+                var sample = new Processor(95, false, true, alternate).Process(Item(file, true), None);
+                Expect(sample.Length > 0 && sample.Status != State.Error, "NVENC " + codec + " full trial: " + sample.Message);
+            }
             var save = new Processor(95, false, false, video);
             var overwrite = new Processor(95, true, false, video);
             var configured = new VideoEncoder(Path.GetDirectoryName(video.FFmpegPath), null);
@@ -259,6 +267,36 @@ namespace LightPress
             task.GetAwaiter().GetResult();
         }
 
+        static void TestWorkspace()
+        {
+            Photo.CheckSize(20000, 20000);
+            bool rejected = false;
+            try { Photo.CheckSize(20000, 20001); } catch (Skip) { rejected = true; }
+            Expect(rejected, "400 MP boundary");
+            var win = new MainWindow();
+            win.ResetFilters();
+            var items = Enumerable.Range(1, 5).Select(i =>
+                new Media(Path.Combine(work, i + ".jpg"), false, 1000, DateTime.UtcNow)).ToList();
+            win.SetResults(items);
+            items[2].Update(State.Saved, "saved", 400);
+            win.ToggleRange(items[4], false);
+            win.ToggleRange(items[1], true);
+            Expect(items.Count(i => i.Chosen) == 3 && !items[2].Chosen && !items[0].Chosen, "reverse range excludes saved rows");
+            var row = items[1];
+            Expect(row.Priority == 0 && items[2].Priority == 4 && row.FileFormat == "JPG", "unknown vs high saving");
+            row.Update(State.Recommended, "trial", 700);
+            Expect(row.Priority == 3, "30 percent priority");
+            win.Find<Button>("Options").RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
+            win.Find<Slider>("QualityInput").Value = 73;
+            Wait(win.ApplyOptions());
+            Expect(row.Status == State.Ready && win.Find<RadioButton>("Custom").IsChecked == true, "custom JPG resets trials");
+            foreach (var item in items) item.SetPicture(new PhotoFacts(600, 400, 1000, "JPG"));
+            row.SetPicture(new PhotoFacts(800, 800, 1000, "JPG"));
+            var table = win.Find<DataGrid>("Table");
+            Wait(win.SortResolution(table.Columns.First(c => c.SortMemberPath == "PixelCount")));
+            Expect(table.Items[0] == row && row.Resolution == "800×800", "sort by total pixels");
+        }
+
         static void TestWorkflow()
         {
             string folder = Path.Combine(work, "workflow");
@@ -270,6 +308,9 @@ namespace LightPress
             Wait(win.Scan());
             var table = win.Find<DataGrid>("Table");
             Expect(table.Items.Count == 2, "WPF folder scan");
+            Wait(win.SortResolution(table.Columns.First(c => c.SortMemberPath == "PixelCount")));
+            Expect(table.Items.Cast<Media>().All(m => m.PixelCount > 0 && !m.Chosen),
+                "resolution sort reads missing dimensions without changing selection");
             win.SelectRows(true, false);
             Wait(win.Process(true));
             Expect(table.Items.Cast<Media>().All(m => m.Status == State.Recommended), "WPF trial and bindings");
@@ -299,6 +340,7 @@ namespace LightPress
                 TestPhotos();
                 TestVideos();
                 TestWorkflow();
+                TestWorkspace();
                 Expect(Directory.GetFiles(MediaPaths.Extended(work), "*.tmp", SearchOption.AllDirectories).Length == 0, "no leftover temporary files");
                 Console.WriteLine("Passed " + passed + " checks");
             }

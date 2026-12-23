@@ -10,6 +10,12 @@ namespace LightPress
 {
     internal static class Photo
     {
+        internal static void CheckSize(int width, int height)
+        {
+            if (width <= 0 || height <= 0 || width > 65535 || height > 65535 || (long)width * height > 400000000L)
+                throw new Skip("图片超过 4 亿像素或单边 65,535 像素限制。");
+        }
+
         // Optional WIC plugins can use the same decoder for HEIF and AVIF.
         // Distinguish brands from the source and reject animations that some
         // plugins present as a single image. Never infer a codec from the suffix.
@@ -151,9 +157,7 @@ namespace LightPress
                                      CancellationToken token, out string note)
         {
             BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand, token);
-            if ((long)frame.PixelWidth * frame.PixelHeight > 80000000 ||
-                frame.PixelWidth > 65535 || frame.PixelHeight > 65535)
-                throw new Skip("图片超出 8,000 万像素或 JPG 尺寸限制。");
+            CheckSize(frame.PixelWidth, frame.PixelHeight);
 
             var metadata = frame.Metadata as BitmapMetadata;
             var image = Upright(Matte(frame, replace, token, out note), Orientation(metadata));

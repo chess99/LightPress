@@ -61,7 +61,8 @@ namespace LightPress
         CancellationTokenSource active;
         string query = "";
         int filter;
-        int Quality { get { return On("Q80") ? 80 : On("Q90") ? 90 : 95; } }
+        int customQuality = 85;
+        int Quality { get { return On("Q80") ? 80 : On("Q90") ? 90 : On("Custom") ? customQuality : 95; } }
         bool Busy { get { return active != null; } }
 
         internal T Find<T>(string name) where T : class { return (T)Window.FindName(name); }
@@ -80,6 +81,7 @@ namespace LightPress
                 dialog = (Window)XamlReader.Load(stream);
             var finding = row.Analysis;
             dialog.Icon = Window.Icon;
+            Theme.Follow(dialog);
             dialog.DataContext = new {
                 FileName = row.Name, Metadata = row.Size + "   ·   " + (finding.PhotoInfo ?? row.Subtitle),
                 InfoTip = row.Video ? row.Source : "图片 bpp 按文件位数除以像素总数计算",
@@ -109,9 +111,12 @@ namespace LightPress
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(21,16,21,16),
                 BorderThickness = new Thickness(0), FontFamily = Window.FontFamily, FontSize = 14 };
             TextBlock.SetLineHeight(panel, 24);
+            panel.SetResourceReference(Control.BackgroundProperty, "Surface");
+            panel.SetResourceReference(Control.ForegroundProperty, "Ink");
             var dialog = new Window { Title = title, Owner = Window, Width = Math.Min(650, Window.ActualWidth * .9),
                 Height = Math.Min(490, Window.ActualHeight * .9), WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 Icon = Window.Icon, ShowInTaskbar = false, Content = panel };
+            Theme.Follow(dialog);
             dialog.PreviewKeyDown += (s, e) => { if (e.Key == Key.Escape) dialog.Close(); };
             dialog.ShowDialog();
         }
@@ -142,8 +147,9 @@ namespace LightPress
                 Find<Border>("Root").Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + 4) : new Thickness(0);
             };
             Window.Closing += OnClosing;
+            SetupWorkspace();
             Btn("Help").Click += (s, e) => ShowText("轻压 1.3   ·   使用说明",
-                "扫描\n选择磁盘或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
+                "扫描\n点击磁盘名可选择子目录，左边复选框勾选整盘。按住 Shift 点击可连续勾选。点击分辨率读取尺寸并按像素数排序。\n\n虚大提示\n灰色为待测。黄、橙可表示初筛或分析线索。试压后绿、黄、橙、红分别表示节省不足 10%、至少 10%、30%、50%。\n\n设置\n展开更多设置后点击应用，当前会话有效。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
                 "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组至少 5 张才判断偏大。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
                 "冗余分析\n勾选文件后只读抽样。点击分析结果查看缩放对比、JPEG 量化或规律重帧线索。「待复核」用于挑选试压对象，不能据此确定原始规格。\n\n" +
@@ -202,11 +208,14 @@ namespace LightPress
             Find<CheckBox>("Overwrite").Click += (s, e) => {
                 bool replace = On("Overwrite");
                 Text("SaveHint").Text = replace ? "原件移至「压缩前备份」，仍占用空间" : "副本保存在原目录下的「轻压输出」";
-                Text("SaveHint").Foreground = replace ? Color("#AB5B09") : Color("#656779");
+                Text("SaveHint").SetResourceReference(TextBlock.ForegroundProperty, replace ? "Warning" : "Sub");
                 InvalidateTrials(true);
             };
-            foreach (var q in new[] { "Q80", "Q90", "Q95" })
-                Find<RadioButton>(q).Checked += (s, e) => InvalidateTrials(false);
+            foreach (var q in new[] { "Q80", "Q90", "Q95", "Custom" })
+                Find<RadioButton>(q).Checked += (s, e) => {
+                    InvalidateTrials(false);
+                    if (Find<Border>("Advanced").IsVisible) Find<Slider>("QualityInput").Value = Quality;
+                };
             string[] tabs = { "All", "PhotoFilter", "VideoFilter", "GoodFilter", "DoneFilter", "ReviewFilter" };
             foreach (string tab in tabs)
                 Find<RadioButton>(tab).Checked += (s, e) => {
@@ -222,16 +231,23 @@ namespace LightPress
             searchTimer.Tick += (s, e) => { searchTimer.Stop(); query = search.Text.Trim(); Refresh(); };
             table.PreviewKeyDown += (s, e) => {
                 var row = table.SelectedItem as Media;
-                if (e.Key == Key.Space && !Busy && row != null) { row.Chosen = !row.Chosen; e.Handled = true; }
+                if (e.Key == Key.Space && !Busy && row != null) { ToggleRange(row, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); e.Handled = true; }
             };
             table.PreviewMouseLeftButtonDown += (s, e) => {
                 var source = e.OriginalSource as DependencyObject;
-                if (Ancestor<ButtonBase>(source) != null || Busy) return;
+                var control = Ancestor<ButtonBase>(source);
+                if (Busy || (control != null && !(control is CheckBox))) return;
                 var line = Ancestor<DataGridRow>(source);
                 if (line != null && e.ClickCount == 1)
                 {
                     Media row = (Media)line.Item;
-                    row.Chosen = !row.Chosen;
+                    if (control != null && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+                        anchor = row; // Native checkbox click toggles after mouse-up.
+                    else
+                    {
+                        ToggleRange(row, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+                        if (control != null) e.Handled = true;
+                    }
                 }
             };
             table.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => {
@@ -271,7 +287,7 @@ namespace LightPress
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }
-            Window.Loaded += async (s, e) => SetGpu(await System.Threading.Tasks.Task.Run(() => encoder.Detect()));
+            Window.Loaded += async (s, e) => await DetectEncoder();
         }
 
         static T Ancestor<T>(DependencyObject node) where T : DependencyObject
@@ -306,8 +322,9 @@ namespace LightPress
             }
             else
             {
-                var space = new TextBlock { Text = free + " 可用", FontSize = 11.5, Foreground = Color("#718298"),
+                var space = new TextBlock { Text = free + " 可用   ›", FontSize = 11.5, Foreground = Color("#718298"),
                     VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4,0,0,0) };
+                space.SetResourceReference(TextBlock.ForegroundProperty, "Sub");
                 DockPanel.SetDock(space, Dock.Right);
                 line.Children.Add(space);
             }
@@ -320,7 +337,30 @@ namespace LightPress
             line.Children.Add(new TextBlock { Text = free != null ?
                 (removable ? "移动磁盘 (" : "本地磁盘 (") + path.TrimEnd('\\') + ")" : path,
                 TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center });
-            dock.Children.Add(toggle);
+            if (free != null)
+            {
+                toggle.Content = null;
+                System.Windows.Automation.AutomationProperties.SetName(toggle, "勾选整个磁盘 " + path);
+                toggle.Padding = new Thickness(0);
+                toggle.Width = 24;
+                toggle.ToolTip = "勾选整个磁盘 " + path;
+                DockPanel.SetDock(toggle, Dock.Left);
+                dock.Children.Add(toggle);
+                var browse = new Button { Content = line, Background = Brushes.Transparent, BorderThickness = new Thickness(0),
+                    Padding = new Thickness(3,0,3,0), ToolTip = "进入 " + path + " 选择子文件夹" };
+                System.Windows.Automation.AutomationProperties.SetName(browse, "浏览 " + path);
+                browse.SizeChanged += (s, e) => line.Width = Math.Max(0, browse.ActualWidth - 8);
+                browse.Click += (s, e) => {
+                    try
+                    {
+                        string picked = FolderPicker.Pick(new WindowInteropHelper(Window).Handle, path);
+                        if (picked != null) AddFolders(new[] { picked });
+                    }
+                    catch (Exception ex) { Notice(ex.Message); }
+                };
+                dock.Children.Add(browse);
+            }
+            else dock.Children.Add(toggle);
             host.Children.Add(dock);
         }
 

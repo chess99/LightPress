@@ -40,7 +40,7 @@ namespace LightPress
 
         public Processor(int quality, bool replace, bool trial, VideoEncoder tools)
         {
-            if (quality != 80 && quality != 90 && quality != 95)
+            if (quality < 1 || quality > 100)
                 throw new ArgumentOutOfRangeException("quality");
             Quality = quality;
             Replace = replace;
@@ -106,7 +106,7 @@ namespace LightPress
             token.ThrowIfCancellationRequested();
             CheckSource(item);
             if (item.Video && (encoder == null || !encoder.Available))
-                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 NVIDIA H.265 编码器。");
+                throw new Skip("视频需要可用的 FFmpeg、FFprobe 和 NVIDIA NVENC 编码器。");
             string ext = item.Video ? VideoEncoder.Extension(item.Source) : ".jpg";
             string sourcePath = MediaPaths.ForIO(item.Source);
             string folder = MediaPaths.ForIO(Replace ? item.Folder : Path.Combine(item.Folder, Scanner.Copies));

@@ -1,27 +1,23 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="轻压" Width="1200" Height="764" MinWidth="970" MinHeight="620" WindowStartupLocation="CenterScreen"
-        FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="#242433" Background="#F4F4F6"
+        Title="轻压" Width="1430" Height="884" MinWidth="970" MinHeight="620" WindowStartupLocation="CenterScreen"
+        FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="{DynamicResource Ink}" Background="{DynamicResource CanvasBg}"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" AllowDrop="True">
   <shell:WindowChrome.WindowChrome>
     <shell:WindowChrome CaptionHeight="48" GlassFrameThickness="0" CornerRadius="0" ResizeBorderThickness="6"
                         UseAeroCaptionButtons="False"/>
   </shell:WindowChrome.WindowChrome>
   <Window.Resources>
-    <SolidColorBrush x:Key="Ink" Color="#242433"/>
-    <SolidColorBrush x:Key="Sub" Color="#656779"/>
-    <SolidColorBrush x:Key="Accent" Color="#9E3051"/>
-    <SolidColorBrush x:Key="Line" Color="#E6E5EB"/>
     <Style x:Key="Divider" TargetType="Border">
-      <Setter Property="Background" Value="{StaticResource Line}"/>
+      <Setter Property="Background" Value="{DynamicResource Line}"/>
       <Setter Property="Height" Value="1"/>
     </Style>
     <Style x:Key="Card" TargetType="Border">
       <Setter Property="CornerRadius" Value="14"/>
-      <Setter Property="Background" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
       <Setter Property="BorderThickness" Value="1"/>
-      <Setter Property="BorderBrush" Value="#E1E1E7"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
     </Style>
     <Style x:Key="Heading" TargetType="TextBlock">
       <Setter Property="FontWeight" Value="Bold"/>
@@ -41,9 +37,9 @@
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Padding" Value="15,0"/>
       <Setter Property="Height" Value="38"/>
-      <Setter Property="Background" Value="White"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
-      <Setter Property="BorderBrush" Value="#D5DEE5"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
       <Setter Property="BorderThickness" Value="1"/>
       <Setter Property="FontSize" Value="13"/>
       <Setter Property="Template">
@@ -55,15 +51,15 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsMouseOver" Value="True">
-                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
-                <Setter TargetName="Box" Property="Background" Value="#FCF4F6"/>
-                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Tint}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
               </Trigger>
               <Trigger Property="IsPressed" Value="True"><Setter TargetName="Box" Property="Opacity" Value=".7"/></Trigger>
               <Trigger Property="IsEnabled" Value="False">
                 <Setter Property="Foreground" Value="#929FAE"/>
-                <Setter TargetName="Box" Property="Background" Value="#F7F9FA"/>
-                <Setter TargetName="Box" Property="BorderBrush" Value="#E6EAEE"/>
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource Muted}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Line}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -71,7 +67,7 @@
       </Setter>
     </Style>
     <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-      <Setter Property="Background" Value="{StaticResource Ink}"/>
+      <Setter Property="Background" Value="{DynamicResource PrimaryFill}"/>
       <Setter Property="Foreground" Value="White"/>
       <Setter Property="BorderThickness" Value="0"/>
       <Setter Property="FontWeight" Value="Bold"/>
@@ -93,7 +89,7 @@
     </Style>
     <Style x:Key="Flat" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Padding" Value="7,0"/>
       <Setter Property="Height" Value="30"/>
@@ -101,34 +97,34 @@
     <Style x:Key="Caption" BasedOn="{StaticResource Flat}" TargetType="Button">
       <Setter Property="Width" Value="43"/>
       <Setter Property="Height" Value="38"/>
-      <Setter Property="Foreground" Value="#555465"/>
+      <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
     </Style>
     <Style TargetType="CheckBox">
       <Setter Property="Cursor" Value="Hand"/>
       <Setter Property="VerticalAlignment" Value="Center"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
       <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="CheckBox">
             <Grid Background="Transparent" MinHeight="24">
               <Grid.ColumnDefinitions><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
-              <Border Name="Box" CornerRadius="4" BorderBrush="#BFCBD5" BorderThickness="1" Background="White" Width="16" Height="16">
+              <Border Name="Box" CornerRadius="4" BorderBrush="{DynamicResource Line}" BorderThickness="1" Background="{DynamicResource Surface}" Width="16" Height="16">
                 <Path x:Name="Tick" Style="{StaticResource {x:Type Path}}" Data="M 1 5 L 4 8 L 10 1" Stroke="White" StrokeThickness="1.9" Visibility="Hidden"/>
               </Border>
               <ContentPresenter Grid.Column="1" VerticalAlignment="Center" Margin="{TemplateBinding Padding}"/>
             </Grid>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
-                <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource PrimaryFill}"/>
                 <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
               </Trigger>
               <Trigger Property="IsChecked" Value="{x:Null}">
-                <Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/>
-                <Setter TargetName="Box" Property="Background" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                <Setter TargetName="Box" Property="Background" Value="{DynamicResource PrimaryFill}"/>
                 <Setter TargetName="Tick" Property="Visibility" Value="Visible"/>
                 <Setter TargetName="Tick" Property="Data" Value="M 1 1 L 9 1"/>
               </Trigger>
@@ -148,7 +144,7 @@
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="Track" Property="Background" Value="{StaticResource Accent}"/>
+                <Setter TargetName="Track" Property="Background" Value="{DynamicResource PrimaryFill}"/>
                 <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
               </Trigger>
             </ControlTemplate.Triggers>
@@ -158,7 +154,7 @@
     </Style>
     <Style TargetType="RadioButton">
       <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="RadioButton">
@@ -167,12 +163,12 @@
               <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource Accent}"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource Accent}"/></Trigger>
               <Trigger Property="IsChecked" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+                <Setter Property="Foreground" Value="{DynamicResource Accent}"/>
                 <Setter Property="FontWeight" Value="Bold"/>
-                <Setter TargetName="Slot" Property="Background" Value="White"/>
-                <Setter TargetName="Slot" Property="BorderBrush" Value="#E7E5E9"/>
+                <Setter TargetName="Slot" Property="Background" Value="{DynamicResource Surface}"/>
+                <Setter TargetName="Slot" Property="BorderBrush" Value="{DynamicResource Line}"/>
               </Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -180,10 +176,10 @@
       </Setter>
     </Style>
     <Style TargetType="TextBox">
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="VerticalContentAlignment" Value="Center"/>
-      <Setter Property="Background" Value="White"/>
-      <Setter Property="BorderBrush" Value="#DCE3E9"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
       <Setter Property="Height" Value="33"/>
       <Setter Property="Padding" Value="10,0"/>
       <Setter Property="Template">
@@ -193,7 +189,7 @@
               <ScrollViewer Name="PART_ContentHost"/>
             </Border>
             <ControlTemplate.Triggers>
-              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+              <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/></Trigger>
               <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".5"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
@@ -201,23 +197,23 @@
       </Setter>
     </Style>
     <Style TargetType="DataGridColumnHeader">
-      <Setter Property="Foreground" Value="{StaticResource Sub}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Sub}"/>
       <Setter Property="FontSize" Value="12"/>
-      <Setter Property="Background" Value="#F7F7F9"/>
+      <Setter Property="Background" Value="{DynamicResource Muted}"/>
       <Setter Property="Height" Value="38"/>
       <Setter Property="Template">
         <Setter.Value>
           <ControlTemplate TargetType="DataGridColumnHeader">
-            <Border Background="{TemplateBinding Background}" BorderThickness="0,1" BorderBrush="#ECF0F3">
+            <Border Background="{TemplateBinding Background}" BorderThickness="0,1" BorderBrush="{DynamicResource Line}">
               <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <ContentPresenter VerticalAlignment="Center"/>
-                <Path Name="Sort" Style="{StaticResource {x:Type Path}}" Margin="6,0,0,0" Stroke="#737582" StrokeThickness="1.3"/>
+                <Path Name="Sort" Style="{StaticResource {x:Type Path}}" Margin="6,0,0,0" Stroke="{DynamicResource Sub}" StrokeThickness="1.3"/>
               </StackPanel>
             </Border>
             <ControlTemplate.Triggers>
               <Trigger Property="SortDirection" Value="Ascending"><Setter TargetName="Sort" Property="Data" Value="M 0 4 L 4 0 L 8 4"/></Trigger>
               <Trigger Property="SortDirection" Value="Descending"><Setter TargetName="Sort" Property="Data" Value="M 0 0 L 4 4 L 8 0"/></Trigger>
-              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#EDF2F5"/></Trigger>
+              <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger>
             </ControlTemplate.Triggers>
           </ControlTemplate>
         </Setter.Value>
@@ -225,22 +221,22 @@
     </Style>
     <Style TargetType="DataGridCell">
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+      <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
       <Setter Property="Background" Value="Transparent"/>
       <Setter Property="Template">
         <Setter.Value><ControlTemplate TargetType="DataGridCell"><ContentPresenter VerticalAlignment="Center"/></ControlTemplate></Setter.Value>
       </Setter>
     </Style>
     <Style TargetType="DataGridRow">
-      <Setter Property="Background" Value="White"/>
+      <Setter Property="Background" Value="{DynamicResource Surface}"/>
       <Setter Property="BorderThickness" Value="0,0,0,1"/>
-      <Setter Property="BorderBrush" Value="#EFF2F5"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}"/>
       <Setter Property="ToolTip" Value="{Binding Details}"/>
       <Setter Property="ToolTipService.ShowDuration" Value="30000"/>
       <Style.Triggers>
-        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="#F8F8FB"/></Trigger>
-        <DataTrigger Binding="{Binding Chosen}" Value="True"><Setter Property="Background" Value="#FCF4F6"/></DataTrigger>
-        <DataTrigger Binding="{Binding Status}" Value="Working"><Setter Property="Background" Value="#FAECF0"/></DataTrigger>
+        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="{DynamicResource Hover}"/></Trigger>
+        <DataTrigger Binding="{Binding Chosen}" Value="True"><Setter Property="Background" Value="{DynamicResource Tint}"/></DataTrigger>
+        <DataTrigger Binding="{Binding Status}" Value="Working"><Setter Property="Background" Value="{DynamicResource Tint}"/></DataTrigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="CellText" TargetType="TextBlock">
@@ -249,32 +245,32 @@
       <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
     </Style>
   </Window.Resources>
-  <Border x:Name="Root" Background="#F4F4F6" BorderBrush="#DAE2E8" BorderThickness="1">
+  <Border x:Name="Root" Background="{DynamicResource CanvasBg}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
     <Grid>
       <Grid.RowDefinitions><RowDefinition Height="62"/><RowDefinition/></Grid.RowDefinitions>
-      <Border Background="White" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}">
+      <Border Background="{DynamicResource Surface}" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Line}">
         <DockPanel Margin="23,0,7,0">
           <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" shell:WindowChrome.IsHitTestVisibleInChrome="True">
             <StackPanel Orientation="Horizontal" x:Name="GpuBadge" Margin="0,0,12,0">
               <Ellipse Width="7" Height="7" Fill="#B4C1CA" x:Name="GpuDot"/>
-              <TextBlock Text="检测编码器" x:Name="GpuText" Foreground="{StaticResource Sub}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
+              <TextBlock Text="检测编码器" x:Name="GpuText" Foreground="{DynamicResource Sub}" FontSize="12" VerticalAlignment="Center" Margin="8,0,0,0"/>
             </StackPanel>
             <Button x:Name="Help" Style="{StaticResource Caption}" ToolTip="使用说明" AutomationProperties.Name="使用说明">
               <Path Data="M 9 0 A 9 9 0 1 0 9.01 0 M 6.5 6 A 2.6 2.6 0 1 1 10.6 8.4 Q 9 9.3 9 10.7 M 9 13.5 V 13.7"/>
             </Button>
-            <Border Background="{StaticResource Line}" Width="1" Height="19" Margin="5,0,7,0"/>
+            <Border Background="{DynamicResource Line}" Width="1" Height="19" Margin="5,0,7,0"/>
             <Button x:Name="Minimize" Style="{StaticResource Caption}" AutomationProperties.Name="最小化"><Path Data="M0 0 H11" StrokeThickness="1.2"/></Button>
             <Button x:Name="Maximize" Style="{StaticResource Caption}" AutomationProperties.Name="最大化"><Path x:Name="MaxIcon" Data="M0 0 H10 V10 H0 Z" StrokeThickness="1.2"/></Button>
             <Button x:Name="Close" Style="{StaticResource Caption}" AutomationProperties.Name="关闭"><Path Data="M0 0 L10 10 M10 0 L0 10" StrokeThickness="1.3"/></Button>
           </StackPanel>
           <Image x:Name="Logo" Width="32" Height="32" RenderOptions.BitmapScalingMode="HighQuality"/>
           <TextBlock Text="轻压" VerticalAlignment="Center" FontWeight="Bold" FontSize="20" Margin="10,0,0,0"/>
-          <Border Background="#DDE4E9" Width="1" Height="17" Margin="16,0"/>
-          <TextBlock Text="图片与视频压缩" VerticalAlignment="Center" Foreground="{StaticResource Sub}"/>
+          <Border Background="{DynamicResource Line}" Width="1" Height="17" Margin="16,0"/>
+          <TextBlock Text="图片与视频压缩" VerticalAlignment="Center" Foreground="{DynamicResource Sub}"/>
         </DockPanel>
       </Border>
       <Grid Grid.Row="1" Margin="20,18,20,20">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="290"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="344" MinWidth="305" MaxWidth="520"/><ColumnDefinition Width="16"/><ColumnDefinition/></Grid.ColumnDefinitions>
         <Border Style="{StaticResource Card}">
           <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False" Padding="0,3">
             <StackPanel x:Name="Settings" Margin="20,15,20,17">
@@ -287,7 +283,7 @@
                 </Button>
                 <TextBlock Style="{StaticResource Heading}" Text="扫描范围"/>
               </DockPanel>
-              <ScrollViewer MaxHeight="139" Margin="0,9,0,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+              <ScrollViewer MaxHeight="302" Margin="0,9,0,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                 <StackPanel x:Name="Roots"/>
               </ScrollViewer>
               <Border Style="{StaticResource Divider}" Margin="0,17,0,19"/>
@@ -295,20 +291,20 @@
               <Grid Margin="0,15,0,0" Height="34">
                 <CheckBox x:Name="Photos" Content="图片" IsChecked="True" Padding="10,0"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                  <TextBlock Text="≥" Foreground="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <TextBlock Text="≥" Foreground="{DynamicResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                   <Grid Width="109">
                     <TextBox x:Name="PhotoLimit" Text="5" Padding="9,0,41,0" MaxLength="7" IsEnabled="{Binding IsChecked,ElementName=Photos}" AutomationProperties.Name="最小图片大小 MB"/>
-                    <TextBlock Text="MB" Foreground="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False" FontSize="12"/>
+                    <TextBlock Text="MB" Foreground="{DynamicResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False" FontSize="12"/>
                   </Grid>
                 </StackPanel>
               </Grid>
               <Grid Margin="0,10,0,0" Height="34">
                 <CheckBox x:Name="Movies" Content="视频" IsChecked="True" Padding="10,0"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                  <TextBlock Text="≥" Foreground="{StaticResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                  <TextBlock Text="≥" Foreground="{DynamicResource Sub}" VerticalAlignment="Center" Margin="0,0,12,0"/>
                   <Grid Width="109">
                     <TextBox x:Name="VideoLimit" Text="100" Padding="9,0,41,0" MaxLength="7" IsEnabled="{Binding IsChecked,ElementName=Movies}" AutomationProperties.Name="最小视频大小 MB"/>
-                    <TextBlock Text="MB" Foreground="{StaticResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False" FontSize="12"/>
+                    <TextBlock Text="MB" Foreground="{DynamicResource Sub}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,11,0" IsHitTestVisible="False" FontSize="12"/>
                   </Grid>
                 </StackPanel>
               </Grid>
@@ -319,51 +315,86 @@
                 </StackPanel>
               </Button>
               <Border Style="{StaticResource Divider}" Margin="0,24,0,21"/>
-              <TextBlock Style="{StaticResource Heading}" Text="压缩设置"/>
+              <DockPanel>
+                <Button x:Name="Options" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="更多设置  ›"/>
+                <TextBlock x:Name="OptionsTitle" Style="{StaticResource Heading}" Text="压缩设置" Cursor="Hand"/>
+              </DockPanel>
               <Grid Margin="0,15,0,0">
                 <TextBlock Text="JPG 质量" VerticalAlignment="Center"/>
-                <Border HorizontalAlignment="Right" Background="#F1F1F4" CornerRadius="8" Padding="3">
-                  <UniformGrid Rows="1" Width="149">
+                <Border HorizontalAlignment="Right" Background="{DynamicResource Muted}" CornerRadius="8" Padding="3">
+                  <UniformGrid Rows="1" Width="194">
                     <RadioButton x:Name="Q80" GroupName="Quality" Content="80"/>
                     <RadioButton x:Name="Q90" GroupName="Quality" Content="90"/>
                     <RadioButton x:Name="Q95" GroupName="Quality" Content="95" IsChecked="True"/>
+                    <RadioButton x:Name="Custom" GroupName="Quality" Content="85" ToolTip="在更多设置中自定义 JPG 质量"/>
                   </UniformGrid>
                 </Border>
               </Grid>
-              <DockPanel Margin="0,18,0,0" ToolTip="NVIDIA NVENC · H.265 · CQ 21 · P4 · 音频直拷">
-                <TextBlock Text="视频编码"/>
-                <TextBlock Text="H.265  ·  NVENC  ·  CQ 21" TextAlignment="Right" Foreground="{StaticResource Sub}" FontFamily="Segoe UI" FontSize="13"/>
-              </DockPanel>
+              <Button x:Name="VideoOptions" Margin="0,12,0,0" Padding="8,0"
+                      Content="NVENC  ·  H.265  ·  CQ 21  ·  P4   ›" ToolTip="视频编码和质量设置"/>
+              <Border x:Name="Advanced" Visibility="Collapsed" Padding="13,12" CornerRadius="9" Background="{DynamicResource Muted}" Margin="0,8,0,0">
+                <StackPanel>
+                  <DockPanel>
+                    <TextBlock x:Name="QualityNumber" DockPanel.Dock="Right" FontWeight="Bold"/>
+                    <TextBlock Text="JPG 质量  ·  越高越清晰"/>
+                  </DockPanel>
+                  <Slider x:Name="QualityInput" Minimum="1" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,7,0,12"/>
+                  <TextBlock Text="视频编码  ·  NVIDIA NVENC"/>
+                  <Border Background="{DynamicResource Surface}" Padding="3" CornerRadius="6" Margin="0,7,0,12">
+                    <UniformGrid Rows="1">
+                      <RadioButton x:Name="Hevc" GroupName="Codec" Content="H.265"/>
+                      <RadioButton x:Name="Avc" GroupName="Codec" Content="H.264"/>
+                      <RadioButton x:Name="Av1" GroupName="Codec" Content="AV1"/>
+                    </UniformGrid>
+                  </Border>
+                  <DockPanel>
+                    <TextBlock x:Name="CqNumber" DockPanel.Dock="Right" FontWeight="Bold"/>
+                    <TextBlock Text="CQ  ·  越低越清晰"/>
+                  </DockPanel>
+                  <Slider x:Name="CqInput" Minimum="1" Maximum="51" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,7,0,12"/>
+                  <DockPanel>
+                    <TextBlock x:Name="PresetNumber" DockPanel.Dock="Right" FontWeight="Bold"/>
+                    <TextBlock Text="速度  ·  P1 快，P7 慢"/>
+                  </DockPanel>
+                  <Slider x:Name="PresetInput" Minimum="1" Maximum="7" TickFrequency="1" IsSnapToTickEnabled="True" Margin="0,7,0,12"/>
+                  <UniformGrid Rows="1">
+                    <Button x:Name="Defaults" Content="恢复默认" Padding="2,0" Margin="0,0,5,0"/>
+                    <Button x:Name="Apply" Content="应用设置" Padding="2,0" Style="{StaticResource Primary}"/>
+                  </UniformGrid>
+                </StackPanel>
+              </Border>
               <Border Style="{StaticResource Divider}" Margin="0,21,0,18"/>
               <DockPanel>
                 <CheckBox x:Name="Overwrite" DockPanel.Dock="Right" Style="{StaticResource Switch}" AutomationProperties.Name="覆盖原文件"/>
                 <TextBlock Text="覆盖原文件" VerticalAlignment="Center"/>
               </DockPanel>
-              <TextBlock x:Name="SaveHint" Foreground="{StaticResource Sub}" FontSize="12" Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="20"
+              <TextBlock x:Name="SaveHint" Foreground="{DynamicResource Sub}" FontSize="12" Margin="0,9,0,0" TextWrapping="Wrap" LineHeight="20"
                          Text="副本保存在原目录下的「轻压输出」"/>
             </StackPanel>
           </ScrollViewer>
         </Border>
+        <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="Transparent"
+                      ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" ToolTip="拖动调整扫描范围宽度"/>
         <Border Grid.Column="2" Style="{StaticResource Card}">
           <Grid>
             <Grid.RowDefinitions><RowDefinition Height="66"/><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
             <DockPanel Margin="23,0,22,0">
               <StackPanel x:Name="LocalTag" DockPanel.Dock="Right" Orientation="Horizontal">
-                <Path Data="M7 0 L14 3 V8 Q14 13 7 16 Q0 13 0 8 V3 Z M4 8 L6 10 L10 6" Stroke="#757586" StrokeThickness="1.4"/>
-                <TextBlock Text="仅在本机处理" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Sub}" Margin="7,0,0,0"/>
+                <Path Data="M7 0 L14 3 V8 Q14 13 7 16 Q0 13 0 8 V3 Z M4 8 L6 10 L10 6" Stroke="{DynamicResource Sub}" StrokeThickness="1.4"/>
+                <TextBlock Text="仅在本机处理" VerticalAlignment="Center" FontSize="12" Foreground="{DynamicResource Sub}" Margin="7,0,0,0"/>
               </StackPanel>
               <Grid x:Name="SearchPanel" Visibility="Collapsed" DockPanel.Dock="Right" Width="157">
                 <TextBox x:Name="Search" Padding="32,0,10,0" AutomationProperties.Name="搜索文件或路径"/>
-                <Path Data="M5.7 0 A5.7 5.7 0 1 0 5.71 0 M10 10 L14 14" Stroke="#8493A3" HorizontalAlignment="Left" Margin="11,0" IsHitTestVisible="False"/>
-                <TextBlock x:Name="SearchHint" Text="搜索文件或路径" Foreground="#8593A4" Margin="33,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <Path Data="M5.7 0 A5.7 5.7 0 1 0 5.71 0 M10 10 L14 14" Stroke="{DynamicResource Sub}" HorizontalAlignment="Left" Margin="11,0" IsHitTestVisible="False"/>
+                <TextBlock x:Name="SearchHint" Text="搜索文件或路径" Foreground="{DynamicResource Sub}" Margin="33,0,0,0" VerticalAlignment="Center" IsHitTestVisible="False"/>
               </Grid>
               <Button x:Name="Rates" Content="读取码率" DockPanel.Dock="Right" Height="33" Padding="10,0" Margin="0,0,8,0" Visibility="Collapsed"/>
               <Button x:Name="ScreenPhotos" Content="图片初筛" DockPanel.Dock="Right" Height="33" Padding="10,0" Margin="0,0,8,0" Visibility="Collapsed"/>
               <TextBlock Text="扫描结果" Style="{StaticResource Heading}" FontSize="16"/>
-              <TextBlock x:Name="ResultCount" Text="0 项" VerticalAlignment="Center" Margin="11,0,0,0" Foreground="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock x:Name="ResultCount" Text="0 项" VerticalAlignment="Center" Margin="11,0,0,0" Foreground="{DynamicResource Sub}" TextTrimming="CharacterEllipsis"/>
             </DockPanel>
             <Grid Grid.Row="1" x:Name="FilterBar" Visibility="Collapsed" Margin="22,0,19,15">
-              <Border Background="#F1F1F4" HorizontalAlignment="Left" Padding="3" CornerRadius="8">
+              <Border Background="{DynamicResource Muted}" HorizontalAlignment="Left" Padding="3" CornerRadius="8">
                 <StackPanel Orientation="Horizontal">
                   <RadioButton x:Name="All" GroupName="Type" Content="全部" MinWidth="58" IsChecked="True"/>
                   <RadioButton x:Name="PhotoFilter" GroupName="Type" Content="图片" MinWidth="58"/>
@@ -379,8 +410,8 @@
                       ToolTip="仅勾选当前列表中试压后预计可节省至少 5% 的文件"/>
             </Grid>
             <DataGrid Grid.Row="2" x:Name="Table" Visibility="Collapsed" IsReadOnly="True" AutoGenerateColumns="False"
-                      Background="White" BorderThickness="0" RowHeight="64" HeadersVisibility="Column" CanUserResizeRows="False"
-                      CanUserReorderColumns="False" CanUserResizeColumns="False" CanUserAddRows="False" CanUserDeleteRows="False"
+                      Foreground="{DynamicResource Ink}" Background="{DynamicResource Surface}" BorderThickness="0" RowHeight="64" HeadersVisibility="Column" CanUserResizeRows="False"
+                      CanUserReorderColumns="False" CanUserResizeColumns="True" CanUserAddRows="False" CanUserDeleteRows="False"
                       SelectionMode="Single" SelectionUnit="FullRow" GridLinesVisibility="None" FocusVisualStyle="{x:Null}"
                       EnableRowVirtualization="True" VirtualizingPanel.VirtualizationMode="Recycling" ScrollViewer.CanContentScroll="True"
                       FrozenColumnCount="2" HorizontalScrollBarVisibility="Auto">
@@ -407,7 +438,7 @@
                         </Border>
                         <StackPanel Grid.Column="1" Margin="11,0,0,0" VerticalAlignment="Center">
                           <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
-                          <TextBlock Text="{Binding Subtitle}" FontSize="11.5" Foreground="#717384" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                          <TextBlock Text="{Binding RowNote}" ToolTip="{Binding RowNote}" FontSize="11.5" Foreground="{DynamicResource Sub}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
                         </StackPanel>
                       </Grid>
                       <DataTemplate.Triggers>
@@ -421,6 +452,26 @@
                   </DataGridTemplateColumn.CellTemplate>
                 </DataGridTemplateColumn>
                 <DataGridTextColumn Header="原大小" Binding="{Binding Size}" SortMemberPath="Bytes" Width="82" MinWidth="70" ElementStyle="{StaticResource CellText}"/>
+                <DataGridTemplateColumn Header="虚大" SortMemberPath="Priority" Width="72" MinWidth="65">
+                  <DataGridTemplateColumn.CellTemplate>
+                    <DataTemplate>
+                      <StackPanel Orientation="Horizontal" ToolTip="{Binding PriorityTip}">
+                        <Ellipse Name="Dot" Width="10" Height="10" Fill="#9396A6" Margin="0,0,5,0"/>
+                        <TextBlock Text="{Binding PriorityText}" FontSize="12"/>
+                      </StackPanel>
+                      <DataTemplate.Triggers>
+                        <DataTrigger Binding="{Binding Priority}" Value="1"><Setter TargetName="Dot" Property="Fill" Value="#23A579"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="2"><Setter TargetName="Dot" Property="Fill" Value="#DDB122"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="3"><Setter TargetName="Dot" Property="Fill" Value="#F48928"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Priority}" Value="4"><Setter TargetName="Dot" Property="Fill" Value="#E54852"/></DataTrigger>
+                      </DataTemplate.Triggers>
+                    </DataTemplate>
+                  </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="格式" Binding="{Binding FileFormat}" SortMemberPath="FileFormat" Width="73" MinWidth="61" ElementStyle="{StaticResource CellText}"/>
+                <DataGridTextColumn Binding="{Binding Resolution}" SortMemberPath="PixelCount" Width="111" MinWidth="100" ElementStyle="{StaticResource CellText}">
+                  <DataGridTextColumn.Header><TextBlock Text="分辨率" ToolTip="点击读取当前列表缺失的尺寸，按总像素排序"/></DataGridTextColumn.Header>
+                </DataGridTextColumn>
                 <DataGridTextColumn Header="码率 Mb/s" Binding="{Binding Rate}" SortMemberPath="BitsPerSecond" Width="91" MinWidth="78" ElementStyle="{StaticResource CellText}" Visibility="Collapsed"/>
                 <DataGridTextColumn Binding="{Binding PixelUse}" SortMemberPath="PixelBits" Width="77" MinWidth="63"
                                     ElementStyle="{StaticResource CellText}" Visibility="Collapsed">
@@ -435,12 +486,12 @@
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
                       <Border x:Name="Marker" CornerRadius="5" Padding="6,3" Margin="-6,0,0,0" HorizontalAlignment="Left">
-                        <TextBlock x:Name="Relative" Text="{Binding RelativeUse}" Foreground="{StaticResource Sub}" FontSize="12"/>
+                        <TextBlock x:Name="Relative" Text="{Binding RelativeUse}" Foreground="{DynamicResource Sub}" FontSize="12"/>
                       </Border>
                       <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding UnusuallyLarge}" Value="True">
-                          <Setter TargetName="Marker" Property="Background" Value="#FAE6EC"/>
-                          <Setter TargetName="Relative" Property="Foreground" Value="{StaticResource Accent}"/>
+                          <Setter TargetName="Marker" Property="Background" Value="{DynamicResource Tint}"/>
+                          <Setter TargetName="Relative" Property="Foreground" Value="{DynamicResource Accent}"/>
                           <Setter TargetName="Relative" Property="FontWeight" Value="Bold"/>
                         </DataTrigger>
                       </DataTemplate.Triggers>
@@ -453,8 +504,8 @@
                       <Grid>
                         <Button x:Name="Finding" Tag="Finding" Content="{Binding Analysis.Label}" ToolTip="查看分析报告"
                                 Style="{StaticResource Flat}" FontSize="12" HorizontalAlignment="Left"
-                                Foreground="{StaticResource Sub}" Padding="5,0" Margin="-5,0,0,0"/>
-                        <TextBlock x:Name="NotChecked" Text="—" Foreground="{StaticResource Sub}" Visibility="Collapsed"/>
+                                Foreground="{DynamicResource Sub}" Padding="5,0" Margin="-5,0,0,0"/>
+                        <TextBlock x:Name="NotChecked" Text="—" Foreground="{DynamicResource Sub}" Visibility="Collapsed"/>
                       </Grid>
                       <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Analysis}" Value="{x:Null}">
@@ -473,10 +524,10 @@
                 <DataGridTemplateColumn Header="节省" SortMemberPath="Ratio" Width="62" MinWidth="53">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding Reduction}" Style="{StaticResource CellText}" Foreground="{StaticResource Sub}" x:Name="Delta"/>
+                      <TextBlock Text="{Binding Reduction}" Style="{StaticResource CellText}" Foreground="{DynamicResource Sub}" x:Name="Delta"/>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Status}" Value="Recommended"><Setter TargetName="Delta" Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Saved"><Setter TargetName="Delta" Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Recommended"><Setter TargetName="Delta" Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Saved"><Setter TargetName="Delta" Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
@@ -484,13 +535,13 @@
                 <DataGridTemplateColumn Header="状态" SortMemberPath="Status" Width="67" MinWidth="54">
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
-                      <TextBlock Text="{Binding Label}" x:Name="StatusLabel" FontSize="12" Foreground="{StaticResource Sub}"/>
+                      <TextBlock Text="{Binding Label}" x:Name="StatusLabel" FontSize="12" Foreground="{DynamicResource Sub}"/>
                       <DataTemplate.Triggers>
-                        <DataTrigger Binding="{Binding Status}" Value="Recommended"><Setter TargetName="StatusLabel" Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Saved"><Setter TargetName="StatusLabel" Property="Foreground" Value="{StaticResource Accent}"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Working"><Setter TargetName="StatusLabel" Property="Foreground" Value="#3263C3"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Skipped"><Setter TargetName="StatusLabel" Property="Foreground" Value="#AF6A16"/></DataTrigger>
-                        <DataTrigger Binding="{Binding Status}" Value="Error"><Setter TargetName="StatusLabel" Property="Foreground" Value="#CE4545"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Recommended"><Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Saved"><Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource Accent}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Working"><Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource Link}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Skipped"><Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource Warning}"/></DataTrigger>
+                        <DataTrigger Binding="{Binding Status}" Value="Error"><Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource ErrorText}"/></DataTrigger>
                       </DataTemplate.Triggers>
                     </DataTemplate>
                   </DataGridTemplateColumn.CellTemplate>
@@ -499,7 +550,7 @@
                   <DataGridTemplateColumn.CellTemplate>
                     <DataTemplate>
                       <Button Tag="Details" ToolTip="查看详情与文件位置" Style="{StaticResource Flat}" Padding="0" Width="31" HorizontalAlignment="Left"
-                              Foreground="{StaticResource Sub}" AutomationProperties.Name="文件详情与位置">
+                              Foreground="{DynamicResource Sub}" AutomationProperties.Name="文件详情与位置">
                         <Path Style="{StaticResource {x:Type Path}}" Data="M2 2 H2.1 M8 2 H8.1 M14 2 H14.1" StrokeThickness="3"/>
                       </Button>
                     </DataTemplate>
@@ -507,7 +558,7 @@
                 </DataGridTemplateColumn>
               </DataGrid.Columns>
             </DataGrid>
-            <TextBlock Grid.Row="2" x:Name="NoMatches" Foreground="{StaticResource Sub}" VerticalAlignment="Center"
+            <TextBlock Grid.Row="2" x:Name="NoMatches" Foreground="{DynamicResource Sub}" VerticalAlignment="Center"
                        TextAlignment="Center" Visibility="Collapsed" IsHitTestVisible="False"/>
             <Grid Grid.Row="2" x:Name="Empty">
               <StackPanel VerticalAlignment="Center" Margin="0,0,0,37">
@@ -522,8 +573,8 @@
                     <Ellipse Width="6" Height="6" Fill="#A9BACF" Canvas.Left="219" Canvas.Top="41"/>
                     <Canvas Canvas.Left="131" Canvas.Top="38">
                       <Canvas.RenderTransform><RotateTransform Angle="12" CenterX="44" CenterY="39"/></Canvas.RenderTransform>
-                      <Rectangle Width="88" Height="80" RadiusX="12" RadiusY="12" Fill="#36374C"/>
-                      <Rectangle Canvas.Left="9" Canvas.Top="14" Width="70" Height="52" RadiusX="6" RadiusY="6" Fill="#5C617B"/>
+                      <Rectangle Width="88" Height="80" RadiusX="12" RadiusY="12" Fill="{DynamicResource Ink}"/>
+                      <Rectangle Canvas.Left="9" Canvas.Top="14" Width="70" Height="52" RadiusX="6" RadiusY="6" Fill="{DynamicResource Sub}"/>
                       <Path Stroke="#D1D3EC" StrokeThickness="5" StrokeDashArray="1.4,1.2" Data="M10 7 H80 M10 73 H80"/>
                       <Path Fill="#F4FAFF" Data="M38 29 Q38 26 41 28 L58 38 Q61 40 58 42 L41 52 Q38 54 38 51 Z"/>
                     </Canvas>
@@ -537,33 +588,33 @@
                       <Path Fill="#BC4565" Data="M23 86 L68 36 Q72 32 76 36 L103 66 V79 Q103 86 96 86 Z"/>
                       <Path Fill="#87384C" Data="M23 86 L50 56 L84 86 Z"/>
                     </Canvas>
-                    <Path Stroke="#2A2536" StrokeThickness="13" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M186 137 L208 159"/>
-                    <Ellipse Canvas.Left="133" Canvas.Top="84" Width="62" Height="62" Fill="#D9FFF3F5" Stroke="#342D41" StrokeThickness="7"/>
+                    <Path Stroke="{DynamicResource Ink}" StrokeThickness="13" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M186 137 L208 159"/>
+                    <Ellipse Canvas.Left="133" Canvas.Top="84" Width="62" Height="62" Fill="#D9FFF3F5" Stroke="{DynamicResource Ink}" StrokeThickness="7"/>
                     <Path Stroke="#AB385B" StrokeThickness="4.2" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M154 105 L164 115 L174 105 M154 116 L164 126 L174 116"/>
                   </Canvas>
                 </Viewbox>
                 <TextBlock x:Name="EmptyTitle" Text="找出占空间的图片和视频" FontSize="19" FontWeight="Bold" TextAlignment="Center"/>
-                <TextBlock x:Name="EmptyText" Text="选择磁盘开始扫描，也可以把文件夹拖到这里" Foreground="{StaticResource Sub}" Margin="0,11,0,0" TextAlignment="Center"/>
+                <TextBlock x:Name="EmptyText" Text="选择磁盘开始扫描，也可以把文件夹拖到这里" Foreground="{DynamicResource Sub}" Margin="0,11,0,0" TextAlignment="Center"/>
               </StackPanel>
             </Grid>
             <StackPanel Grid.Row="3">
-              <Border x:Name="Activity" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{StaticResource Line}" Padding="21,12,21,10">
+              <Border x:Name="Activity" Visibility="Collapsed" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="21,12,21,10">
                 <Grid>
                   <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                   <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="ActivityText" Foreground="{StaticResource Sub}" FontSize="12" TextTrimming="CharacterEllipsis"/>
-                    <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" Height="4" Foreground="{StaticResource Accent}" Background="#E9EFF1" BorderThickness="0" Margin="0,9,0,0"/>
+                    <TextBlock x:Name="ActivityText" Foreground="{DynamicResource Sub}" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                    <ProgressBar x:Name="Progress" Minimum="0" Maximum="1" Height="4" Foreground="{DynamicResource Accent}" Background="{DynamicResource Line}" BorderThickness="0" Margin="0,9,0,0"/>
                   </StackPanel>
                   <StackPanel Grid.Column="1" Orientation="Horizontal">
                     <Button x:Name="PickLarge" Style="{StaticResource Flat}" Height="26" Visibility="Collapsed"
                             ToolTip="清除其他勾选，仅选当前列表中同格式、相近像素数下每像素占用偏大的图片。"/>
                     <Button x:Name="Reset" Style="{StaticResource Flat}" Content="显示全部" Height="26" Visibility="Collapsed" ToolTip="清除类型、大小、搜索和标签筛选"/>
                     <Button x:Name="Report" Style="{StaticResource Flat}" Content="扫描明细" Height="26" Visibility="Collapsed"/>
-                    <Button x:Name="Stop" Content="停止" Height="30" Foreground="#AE4848" Margin="15,0,0,0"/>
+                    <Button x:Name="Stop" Content="停止" Height="30" Foreground="{DynamicResource ErrorText}" Margin="15,0,0,0"/>
                   </StackPanel>
                 </Grid>
               </Border>
-              <Border BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="21,17">
+              <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="21,17">
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <Button x:Name="Inspect" Content="冗余分析" IsEnabled="False" MinWidth="97" Height="41" Margin="0,0,10,0"
@@ -579,7 +630,7 @@
                   </StackPanel>
                   <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
                     <TextBlock x:Name="Selection" Text="已选 0 项  ·  0 B" TextTrimming="CharacterEllipsis" FontWeight="Bold"/>
-                    <TextBlock x:Name="Summary" Text="试压后可查看节省空间" TextTrimming="CharacterEllipsis" Foreground="{StaticResource Sub}" FontSize="12" Margin="0,4,0,0"/>
+                    <TextBlock x:Name="Summary" Text="试压后可查看节省空间" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Sub}" FontSize="12" Margin="0,4,0,0"/>
                   </StackPanel>
                 </DockPanel>
               </Border>

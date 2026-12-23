@@ -4,6 +4,10 @@
 
 ![轻压窗口，使用示例数据展示文件大小、码率和试压结果](docs/results.png)
 
+点击磁盘名可选子目录，左侧复选框用于勾选整盘。扫描结果支持 Shift 连选、格式和分辨率排序。虚大颜色用于安排检查顺序，试压前依据初筛与冗余线索，试压后依据节省比例。界面跟随 Windows 应用主题。
+
+「更多设置」可调整 JPG 质量、NVENC 编码（H.265、H.264、AV1）、CQ 和速度预设。图片上限为 4 亿像素，超大图的内存需求和解码器限制见 Usage.txt。
+
 ## 快速开始
 
 1. 在 Windows 10 或 11 x64 上获取完整仓库，双击 [LightPress.cmd](LightPress.cmd)。启动脚本使用系统自带的 .NET Framework 4.8 编译器，生成并运行 `dist\LightPress.exe`。无需安装 Visual Studio、NuGet 或 Node.js。
@@ -32,7 +36,7 @@
 | 图片分析、试压与保存 | Windows Imaging Component，可选格式取决于已安装的图像解码器 |
 | 读取码率 | `ffprobe.exe`，无需 NVIDIA 显卡 |
 | 视频冗余分析 | `ffmpeg.exe`、`ffprobe.exe`，无需 NVIDIA 显卡 |
-| 视频试压与保存 | `ffmpeg.exe`、`ffprobe.exe`、支持 H.265 NVENC 的 NVIDIA 显卡和兼容驱动 |
+| 视频试压与保存 | `ffmpeg.exe`、`ffprobe.exe`、支持对应 NVENC 编码 的 NVIDIA 显卡和兼容驱动 |
 
 仓库及构建产物均不含 FFmpeg。程序从系统 `PATH` 查找两个独立命令行工具。已有 [FFmpeg](https://ffmpeg.org/download.html) 的机器可在 PowerShell 中检查环境。
 

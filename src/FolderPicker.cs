@@ -21,7 +21,7 @@ namespace LightPress
             void SetOptions(uint options);
             void GetOptions(out uint options);
             void SetDefaultFolder();
-            void SetFolder();
+            void SetFolder(ShellItem item);
             void GetFolder();
             void GetCurrentSelection();
             void SetFileName();
@@ -40,11 +40,23 @@ namespace LightPress
             void GetDisplayName(uint mode, [MarshalAs(UnmanagedType.LPWStr)] out string path);
         }
 
-        public static string Pick(IntPtr owner)
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, PreserveSig = false)]
+        static extern void SHCreateItemFromParsingName(string path, IntPtr context, ref Guid id,
+            [MarshalAs(UnmanagedType.Interface)] out ShellItem item);
+
+        public static string Pick(IntPtr owner, string initial = null)
         {
             var dialog = (FileDialog)new OpenDialog();
             try
             {
+                if (initial != null)
+                {
+                    ShellItem start;
+                    Guid id = typeof(ShellItem).GUID;
+                    SHCreateItemFromParsingName(initial, IntPtr.Zero, ref id, out start);
+                    try { dialog.SetFolder(start); }
+                    finally { Marshal.ReleaseComObject(start); }
+                }
                 uint flags;
                 dialog.GetOptions(out flags);
                 dialog.SetOptions(flags | 0x20 | 0x40 | 0x800 | 0x2000000); // folders, filesystem, must exist, no recent
