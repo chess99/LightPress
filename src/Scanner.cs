@@ -38,12 +38,13 @@ namespace LightPress
     internal sealed class ScanStats
     {
         public long Files, Unsupported, Empty, Protected, Unreadable;
-        public int Inaccessible, Excluded, Matches, Videos;
+        public int Inaccessible, Excluded, UserExcluded, Matches, Videos;
         public int Photos { get { return Matches - Videos; } }
         public string Current;
         public bool Stopped;
         public readonly List<string> Issues = new List<string>();
         public readonly List<string> Exclusions = new List<string>();
+        readonly List<string> userFolders = new List<string>();
         readonly Dictionary<string, long> other = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
 
         public void OtherFormat(string ext)
@@ -61,6 +62,13 @@ namespace LightPress
             if (entries.Count < 10) entries.Add(reason + "   " + MediaPaths.Plain(path));
         }
 
+        public void ExcludeUserFolder(string path)
+        {
+            Excluded++;
+            UserExcluded++;
+            if (userFolders.Count < 10) userFolders.Add(MediaPaths.Plain(path));
+        }
+
         public void Merge(ScanStats part)
         {
             Files += part.Files;
@@ -70,6 +78,7 @@ namespace LightPress
             Unreadable += part.Unreadable;
             Inaccessible += part.Inaccessible;
             Excluded += part.Excluded;
+            UserExcluded += part.UserExcluded;
             Videos += part.Videos;
             foreach (var kv in part.other)
             {
@@ -81,27 +90,37 @@ namespace LightPress
                 if (Issues.Count < 10) Issues.Add(entry);
             foreach (string entry in part.Exclusions)
                 if (Exclusions.Count < 10) Exclusions.Add(entry);
+            foreach (string entry in part.userFolders)
+                if (userFolders.Count < 10) userFolders.Add(entry);
         }
 
-        public string Report(int visible, int matchedSize)
+        public string Report(int visible, int matchedSize, int hiddenByDirectory = 0)
         {
             var text = new StringBuilder();
             text.AppendLine(Stopped ? "扫描已中止，以下为部分结果" : "扫描范围统计");
             text.AppendFormat("已检查 {0:N0} 个文件，其中 {1:N0} 个为支持的非空媒体文件。", Files, Matches).AppendLine();
             text.AppendFormat("图片 {0:N0} 张，视频 {1:N0} 个。", Photos, Videos).AppendLine();
+            if (hiddenByDirectory > 0)
+                text.AppendFormat("扫描后按目录隐藏 {0:N0} 项。", hiddenByDirectory).AppendLine();
             text.AppendFormat("当前显示 {0:N0} 项，类型与大小筛掉 {1:N0} 项，标签与搜索筛掉 {2:N0} 项。",
-                visible, Matches - matchedSize, matchedSize - visible).AppendLine().AppendLine();
+                visible, Matches - matchedSize - hiddenByDirectory, matchedSize - visible).AppendLine().AppendLine();
             text.AppendFormat("其他格式 {0:N0}    空文件 {1:N0}    受保护或离线 {2:N0}    读取失败 {3:N0}",
                 Unsupported, Empty, Protected, Unreadable).AppendLine();
             if (other.Count > 0)
                 text.AppendLine("其他格式示例    " + string.Join("    ", other.OrderByDescending(x => x.Value).Take(6)
                     .Select(x => x.Key + " × " + x.Value.ToString("N0"))));
-            text.AppendFormat("按规则排除 {0:N0} 个目录，另有 {1:N0} 个目录无法完整读取。", Excluded, Inaccessible).AppendLine();
+            text.AppendFormat("按规则排除 {0:N0} 个目录，其中自定义排除 {1:N0} 个。另有 {2:N0} 个目录无法完整读取。",
+                Excluded, UserExcluded, Inaccessible).AppendLine();
             text.AppendLine("未进入目录中的文件不计入已检查数量。");
             if (Issues.Count > 0)
             {
                 text.AppendLine().AppendLine("无法完整读取的位置（最多 10 条）");
                 foreach (string entry in Issues) text.AppendLine(entry);
+            }
+            if (userFolders.Count > 0)
+            {
+                text.AppendLine().AppendLine("扫描时跳过的自定义排除目录（最多 10 条）");
+                foreach (string path in userFolders) text.AppendLine(path);
             }
             if (Exclusions.Count > 0)
             {
@@ -181,11 +200,14 @@ namespace LightPress
         const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;
         const int FindExInfoBasic = 1;
         const int FIND_FIRST_EX_LARGE_FETCH = 2;
+        const int ERROR_NO_MORE_FILES = 18;
 
         sealed class WorkerState
         {
             public readonly List<Media> Found = new List<Media>();
             public readonly ScanStats Stats = new ScanStats();
+            public long ReportedFiles;
+            public int ReportedMatches, ReportedVideos, ReportedInaccessible;
         }
 
         static string Exclusion(FileAttributes attributes, string name, string fullName)
@@ -243,8 +265,10 @@ namespace LightPress
 
         // Parallel Win32 FindFirstFileExW(FindExInfoBasic | LARGE_FETCH) scanner.
         // Avoids per-file FileInfo allocations and redundant dir.Exists syscalls.
-        public void Run(IEnumerable<string> roots, CancellationToken cancel, IProgress<ScanStats> progress = null)
+        public void Run(IEnumerable<string> roots, CancellationToken cancel, IProgress<ScanStats> progress = null,
+                        ExclusionSet exclusions = null)
         {
+            var rules = exclusions ?? ExclusionSet.Empty;
             var inputs = new List<string>();
             foreach (var root in roots)
             {
@@ -268,16 +292,28 @@ namespace LightPress
             foreach (string path in inputs)
             {
                 if (cancel.IsCancellationRequested) break;
-                string extRoot = MediaPaths.Extended(path.Length == Path.GetPathRoot(path).Length ?
-                    path : path.TrimEnd('\\'));
-                uint attrs = GetFileAttributesW(extRoot);
+                // Inputs already have a trailing separator, including drive and UNC roots.
+                // Prune them before even asking the filesystem for attributes.
+                if (rules.MatchesFile(path))
+                {
+                    Stats.ExcludeUserFolder(path);
+                    continue;
+                }
+                string volume = Path.GetPathRoot(path);
+                string plainRoot = path.Length == volume.Length ? path : path.TrimEnd('\\');
+                string extRoot = MediaPaths.Extended(plainRoot);
+                // GetFileAttributesW can reject the share itself with ERROR_BAD_NETPATH.
+                // For a UNC share root, enumerate its contents directly. UNC folders
+                // beneath the root still go through the ordinary attribute guards.
+                bool share = path.StartsWith(@"\\", StringComparison.Ordinal) &&
+                    plainRoot.TrimEnd('\\').Equals(volume.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+                uint attrs = share ? (uint)FileAttributes.Directory : GetFileAttributesW(extRoot);
                 if (attrs == INVALID_FILE_ATTRIBUTES || ((FileAttributes)attrs & FileAttributes.Directory) == 0)
                 {
                     Stats.Inaccessible++;
                     Stats.Record(extRoot, "目录不可用", false);
                     continue;
                 }
-                string plainRoot = MediaPaths.Plain(extRoot);
                 string rootName = Path.GetFileName(plainRoot.TrimEnd('\\'));
                 string reason = Exclusion((FileAttributes)attrs, rootName, plainRoot);
                 if (reason != null)
@@ -300,6 +336,33 @@ namespace LightPress
                 var done = new ManualResetEventSlim(false);
                 var timer = Stopwatch.StartNew();
                 long lastReport = 0;
+                Action<WorkerState> publish = ws => {
+                    if (progress == null) return;
+                    long df = ws.Stats.Files - ws.ReportedFiles;
+                    int dm = ws.Found.Count - ws.ReportedMatches;
+                    int dv = ws.Stats.Videos - ws.ReportedVideos;
+                    int di = ws.Stats.Inaccessible - ws.ReportedInaccessible;
+                    if (df != 0) Interlocked.Add(ref globalFiles, df);
+                    if (dm != 0) Interlocked.Add(ref globalMatches, dm);
+                    if (dv != 0) Interlocked.Add(ref globalVideos, dv);
+                    if (di != 0) Interlocked.Add(ref globalInacc, di);
+                    ws.ReportedFiles = ws.Stats.Files;
+                    ws.ReportedMatches = ws.Found.Count;
+                    ws.ReportedVideos = ws.Stats.Videos;
+                    ws.ReportedInaccessible = ws.Stats.Inaccessible;
+                    long now = timer.ElapsedMilliseconds;
+                    long prev = Interlocked.Read(ref lastReport);
+                    if (now - prev >= 180 && Interlocked.CompareExchange(ref lastReport, now, prev) == prev)
+                    {
+                        progress.Report(new ScanStats {
+                            Files = Interlocked.Read(ref globalFiles),
+                            Matches = (int)Interlocked.Read(ref globalMatches),
+                            Videos = (int)Interlocked.Read(ref globalVideos),
+                            Inaccessible = Volatile.Read(ref globalInacc),
+                            Current = Volatile.Read(ref currentDir)
+                        });
+                    }
+                };
 
                 var tasks = new Task[workerCount];
                 for (int w = 0; w < workerCount; w++)
@@ -321,11 +384,6 @@ namespace LightPress
                             Volatile.Write(ref currentDir, plainDir);
                             string dirPrefix = dir.EndsWith("\\", StringComparison.Ordinal) ? dir : dir + "\\";
                             string pattern = dirPrefix + "*";
-                            long prevFiles = ws.Stats.Files;
-                            long prevMatches = ws.Found.Count;
-                            long prevVideos = ws.Stats.Videos;
-                            int prevInacc = ws.Stats.Inaccessible;
-
                             try
                             {
                                 IntPtr handle = FindFirstFileExW(pattern, FindExInfoBasic, out fd, 0, IntPtr.Zero, FIND_FIRST_EX_LARGE_FETCH);
@@ -343,9 +401,15 @@ namespace LightPress
                                 {
                                     try
                                     {
+                                        int sinceReport = 0;
                                         do
                                         {
                                             if (cancel.IsCancellationRequested) break;
+                                            if (++sinceReport == 512)
+                                            {
+                                                publish(ws);
+                                                sinceReport = 0;
+                                            }
                                             string name = fd.cFileName;
                                             if (name == "." || name == "..") continue;
                                             string childExt = dirPrefix + name;
@@ -353,6 +417,11 @@ namespace LightPress
                                             if ((attrs & FileAttributes.Directory) != 0)
                                             {
                                                 string childPlain = MediaPaths.Plain(childExt);
+                                                if (rules.ExcludesChild(childPlain))
+                                                {
+                                                    ws.Stats.ExcludeUserFolder(childPlain);
+                                                    continue;
+                                                }
                                                 string reason = Exclusion(attrs, name, childPlain);
                                                 if (reason != null)
                                                 {
@@ -368,6 +437,12 @@ namespace LightPress
                                                 InspectEntry(childExt, ref fd, ws);
                                             }
                                         } while (FindNextFileW(handle, out fd));
+                                        int error = Marshal.GetLastWin32Error();
+                                        if (!cancel.IsCancellationRequested && error != ERROR_NO_MORE_FILES)
+                                        {
+                                            ws.Stats.Inaccessible++;
+                                            ws.Stats.Record(dir, "目录读取中断（系统错误 " + error + "）", false);
+                                        }
                                     }
                                     finally
                                     {
@@ -383,31 +458,8 @@ namespace LightPress
                             }
                             finally
                             {
-                                long df = ws.Stats.Files - prevFiles;
-                                long dm = ws.Found.Count - prevMatches;
-                                long dv = ws.Stats.Videos - prevVideos;
-                                int di = ws.Stats.Inaccessible - prevInacc;
-                                if (df != 0) Interlocked.Add(ref globalFiles, df);
-                                if (dm != 0) Interlocked.Add(ref globalMatches, dm);
-                                if (dv != 0) Interlocked.Add(ref globalVideos, dv);
-                                if (di != 0) Interlocked.Add(ref globalInacc, di);
-
-                                if (progress != null)
-                                {
-                                    long now = timer.ElapsedMilliseconds;
-                                    long prev = Interlocked.Read(ref lastReport);
-                                    if (now - prev >= 180 && Interlocked.CompareExchange(ref lastReport, now, prev) == prev)
-                                    {
-                                        progress.Report(new ScanStats {
-                                            Files = Interlocked.Read(ref globalFiles),
-                                            Matches = (int)Interlocked.Read(ref globalMatches),
-                                            Videos = (int)Interlocked.Read(ref globalVideos),
-                                            Inaccessible = globalInacc,
-                                            Current = Volatile.Read(ref currentDir)
-                                        });
-                                    }
-                                }
                                 if (Interlocked.Decrement(ref pending) == 0) done.Set();
+                                publish(ws);
                             }
                         }
                     });
