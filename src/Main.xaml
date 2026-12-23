@@ -791,6 +791,7 @@
               <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="16,10" Background="{DynamicResource CardBg}" CornerRadius="0,0,12,12">
                 <DockPanel>
                   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button x:Name="ClearSelection" Style="{StaticResource Flat}" Content="清空勾选" Height="36" Margin="0,0,10,0" Visibility="Collapsed"/>
                     <Button x:Name="Inspect" Content="冗余分析" IsEnabled="False" MinWidth="88" Height="36" Margin="0,0,8,0"
                             ToolTip="只读抽样勾选项，检查缩放、JPEG 量化和视频重帧线索。"/>
                     <Button x:Name="Trial" Content="试压所选" IsEnabled="False" MinWidth="92" Height="36"
@@ -803,10 +804,7 @@
                     </Button>
                   </StackPanel>
                   <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
-                    <DockPanel>
-                      <Button x:Name="ClearSelection" DockPanel.Dock="Right" Style="{StaticResource Flat}" Content="清空勾选" Height="20" FontSize="11.5" Visibility="Collapsed"/>
-                      <TextBlock x:Name="Selection" Text="已选 0 项  ·  0 B" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource Ink}" Typography.NumeralAlignment="Tabular"/>
-                    </DockPanel>
+                    <TextBlock x:Name="Selection" Text="已选 0 项  ·  0 B" TextTrimming="CharacterEllipsis" FontWeight="Bold" FontSize="13" Foreground="{DynamicResource Ink}" Typography.NumeralAlignment="Tabular"/>
                     <TextBlock x:Name="Summary" Text="试压后可查看节省空间" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Sub}" FontSize="11.5" Margin="0,2,0,0" Typography.NumeralAlignment="Tabular"/>
                   </StackPanel>
                 </DockPanel>

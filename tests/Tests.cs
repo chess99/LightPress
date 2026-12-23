@@ -53,6 +53,7 @@ namespace LightPress
                 win.Find<Button>("Stop").Visibility = Visibility.Collapsed;
                 win.Find<TextBlock>("ActivityText").Text = "试压完成  ·  达标 3 项，未达标 1 项  ·  节省至少 5%";
                 Shot(win, "results", 1270, 805);
+                CheckFooterAlignment(win);
                 win.ApplyTheme(true, false);
                 Shot(win, "night", 1430, 884);
                 win.ApplyTheme(false, false);
@@ -64,6 +65,7 @@ namespace LightPress
                 Shot(win, "settings", 974, 630);
                 win.Find<Button>("CancelOptions").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Shot(win, "compact", 974, 630);
+                CheckFooterAlignment(win);
                 win.ApplyTheme(true, false);
                 win.Find<DataGrid>("Table").SelectedItem = list[3];
                 Shot(win, "dark", 1270, 805);
@@ -82,6 +84,17 @@ namespace LightPress
         }
 
         static partial void RunCore();
+
+        static void CheckFooterAlignment(MainWindow win)
+        {
+            var root = win.Find<Border>("Root");
+            Func<Button, double> center = button => button.TranslatePoint(new Point(0, button.ActualHeight / 2), root).Y;
+            var clear = win.Find<Button>("ClearSelection");
+            double y = center(clear);
+            foreach (string name in new[] { "Inspect", "Trial", "Compress" })
+                Expect(clear.Visibility == Visibility.Visible && Math.Abs(y - center(win.Find<Button>(name))) < 1,
+                    "clear selection aligns with " + name + " at width " + root.ActualWidth);
+        }
 
         static void CheckWindow(string exe)
         {
