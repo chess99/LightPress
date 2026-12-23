@@ -82,7 +82,7 @@ namespace LightPress
         {
             FineJpeg = UnitQuantization(stream);
             stream.Position = 0;
-            var frame = Photo.ReadFrame(stream, BitmapCacheOption.None);
+            var frame = Photo.ReadFrame(stream, BitmapCacheOption.None, token);
             int w = frame.PixelWidth, h = frame.PixelHeight;
             long pixels = (long)w * h;
             if (pixels > 120000000 || w > 65535 || h > 65535)

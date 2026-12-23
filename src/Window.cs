@@ -19,7 +19,7 @@ using System.Windows.Threading;
 
 [assembly: AssemblyTitle("轻压")]
 [assembly: AssemblyProduct("LightPress")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.3.0.0")]
 [assembly: AssemblyCopyright("Copyright © 2026 chess99 and LightPress contributors · MIT")]
 [assembly: System.Runtime.Versioning.TargetFramework(".NETFramework,Version=v4.8")]
 
@@ -81,7 +81,7 @@ namespace LightPress
             var finding = row.Analysis;
             dialog.Icon = Window.Icon;
             dialog.DataContext = new {
-                FileName = row.Name, Metadata = row.Size + "   ·   " + row.Subtitle,
+                FileName = row.Name, Metadata = row.Size + "   ·   " + (finding.PhotoInfo ?? row.Subtitle),
                 InfoTip = row.Video ? row.Source : "图片 bpp 按文件位数除以像素总数计算",
                 TagColor = finding.Review ? "#FFF1DD" : "#F1F1F4", TagText = finding.Review ? "#93511D" : "#555465",
                 Label = finding.Label, Explanation = finding.Report, Detail = finding.Detail,
@@ -142,8 +142,9 @@ namespace LightPress
                 Find<Border>("Root").Margin = max ? new Thickness(SystemParameters.WindowResizeBorderThickness.Left + 4) : new Thickness(0);
             };
             Window.Closing += OnClosing;
-            Btn("Help").Click += (s, e) => ShowText("轻压 1.2   ·   使用说明",
+            Btn("Help").Click += (s, e) => ShowText("轻压 1.3   ·   使用说明",
                 "扫描\n选择磁盘或拖入文件夹。调整大小下限会立即筛选已有结果。点击「显示全部」可清空筛选，「扫描明细」可查看排除和读取失败的目录。\n\n" +
+                "图片初筛\n读取当前列表勾选的图片，未勾选图片时读取列表里所有待处理图片。按实际格式和像素数分组，比较每像素占用。每组至少 5 张才判断偏大。点击「只选偏大图片」可缩小分析或试压范围。\n\n" +
                 "码率\n勾选视频后点击「读取码率」。未勾选视频时读取当前列表中的视频。码率仅供排序参考，≈ 表示包含音频的估算总码率。\n\n" +
                 "冗余分析\n勾选文件后只读抽样。点击分析结果查看缩放对比、JPEG 量化或规律重帧线索。「待复核」用于挑选试压对象，不能据此确定原始规格。\n\n" +
                 "试压\n勾选文件后试压，不保留副本。超过 30 秒的视频取三段各 4 秒估算，≈ 表示估算值。预计节省至少 5% 时可在「可省 ≥5%」中找到。\n\n" +
@@ -173,6 +174,8 @@ namespace LightPress
             Btn("Trial").Click += async (s, e) => await Process(true);
             Btn("Inspect").Click += async (s, e) => await Inspect();
             Btn("Rates").Click += async (s, e) => await ReadRates();
+            Btn("ScreenPhotos").Click += async (s, e) => await ScreenPictures();
+            Btn("PickLarge").Click += (s, e) => SelectLargePhotos();
             Btn("Report").Click += (s, e) => ShowText("轻压   ·   扫描明细", ScanReport());
             Btn("Reset").Click += (s, e) => ResetFilters();
             foreach (string field in new[] { "PhotoLimit", "VideoLimit" })

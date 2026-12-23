@@ -10,25 +10,57 @@ namespace LightPress
 {
     internal static class Photo
     {
-        static void CheckAnimation(Stream input)
+        // Optional WIC plugins can use the same decoder for HEIF and AVIF.
+        // Distinguish brands from the source and reject animations that some
+        // plugins present as a single image. Never infer a codec from the suffix.
+        static string ReadContainer(Stream input, CancellationToken token)
         {
-            var header = new byte[32];
-            int n = input.Read(header, 0, header.Length);
-            if (n >= 21 && Encoding.ASCII.GetString(header, 8, 8) == "WEBPVP8X" && (header[20] & 2) != 0)
-                throw new Skip("动态 WebP 不能转为静态 JPG。");
-            if (n >= 8 && header[0] == 137 && Encoding.ASCII.GetString(header, 1, 3) == "PNG")
+            var header = new byte[64];
+            int length = input.Read(header, 0, header.Length);
+            if (length < 12) throw new Skip("图片头不完整。");
+            if (Encoding.ASCII.GetString(header, 4, 4) == "ftyp")
+            {
+                long end = Math.Min(length, BigEndianSize(header));
+                string brand = null;
+                for (int pos = 8; pos + 4 <= end; pos += 4)
+                {
+                    if (pos == 12) continue; // minor version
+                    switch (Encoding.ASCII.GetString(header, pos, 4))
+                    {
+                        case "avis": case "msf1": case "hevc": case "hevx": throw new Skip("跳过图像序列。");
+                        case "avif": brand = "AVIF"; break;
+                        case "heic": case "heix": brand = "HEIC"; break;
+                        case "mif1": if (brand == null) brand = "HEIF"; break;
+                    }
+                }
+                return brand;
+            }
+            if (Encoding.ASCII.GetString(header, 0, 4) == "RIFF" && Encoding.ASCII.GetString(header, 8, 4) == "WEBP")
+            {
+                if (length >= 21 && Encoding.ASCII.GetString(header, 12, 4) == "VP8X" && (header[20] & 2) != 0)
+                    throw new Skip("跳过动态 WebP。");
+                return "WebP";
+            }
+            if (header[0] == 137 && Encoding.ASCII.GetString(header, 1, 3) == "PNG")
             {
                 input.Position = 8;
                 while (input.Read(header, 0, 8) == 8)
                 {
+                    token.ThrowIfCancellationRequested();
+                    long count = BigEndianSize(header);
+                    if (count + 4 > input.Length - input.Position) throw new Skip("PNG 数据块不完整。");
                     string type = Encoding.ASCII.GetString(header, 4, 4);
-                    if (type == "acTL") throw new Skip("动态 PNG 不能转为静态 JPG。");
-                    if (type == "IDAT" || type == "IEND") break;
-                    long count = ((long)header[0] << 24) + (header[1] << 16) + (header[2] << 8) + header[3];
-                    input.Seek(count + 4, SeekOrigin.Current);
+                    if (type == "acTL") throw new Skip("跳过动态 PNG。");
+                    if (type == "IDAT") break;
+                    input.Position += count + 4;
                 }
             }
-            input.Position = 0;
+            return null;
+        }
+
+        static long BigEndianSize(byte[] header)
+        {
+            return ((long)header[0] << 24) + (header[1] << 16) + (header[2] << 8) + header[3];
         }
 
         internal static int Orientation(BitmapMetadata metadata)
@@ -84,28 +116,41 @@ namespace LightPress
             return BitmapSource.Create(w, h, 96, 96, PixelFormats.Bgr32, null, pixels, w * 4);
         }
 
-        internal static BitmapFrame ReadFrame(Stream source, BitmapCacheOption cache)
+        internal static BitmapFrame ReadFrame(Stream source, BitmapCacheOption cache,
+            CancellationToken token = default(CancellationToken))
         {
-            CheckAnimation(source);
-            BitmapDecoder decoder;
+            string ignored;
+            return ReadFrame(source, cache, token, out ignored, false);
+        }
+
+        internal static BitmapFrame ReadFrame(Stream source, BitmapCacheOption cache,
+            CancellationToken token, out string container, bool metadataOnly)
+        {
+            token.ThrowIfCancellationRequested();
+            container = ReadContainer(source, token);
+            source.Position = 0;
+            var options = BitmapCreateOptions.PreservePixelFormat | BitmapCreateOptions.IgnoreImageCache;
+            if (metadataOnly) options |= BitmapCreateOptions.IgnoreColorProfile;
             try
             {
-                decoder = BitmapDecoder.Create(source, BitmapCreateOptions.PreservePixelFormat |
-                    BitmapCreateOptions.IgnoreImageCache, cache);
+                var decoder = BitmapDecoder.Create(source, options, cache);
+                token.ThrowIfCancellationRequested();
+                if (decoder.Frames.Count != 1 || decoder is GifBitmapDecoder)
+                    throw new Skip("跳过动图或多页图片。");
+                if (decoder is JpegBitmapDecoder) container = "JPG";
+                else if (decoder is PngBitmapDecoder) container = "PNG";
+                else if (decoder is TiffBitmapDecoder) container = "TIFF";
+                else if (decoder is BmpBitmapDecoder) container = "BMP";
+                return decoder.Frames[0];
             }
-            catch (NotSupportedException)
-            {
-                throw new Skip("图片损坏或 Windows 缺少相应图片解码扩展。");
-            }
-            if (decoder.Frames.Count != 1 || decoder is GifBitmapDecoder)
-                throw new Skip("跳过动图或多页图片。");
-            return decoder.Frames[0];
+            catch (NotSupportedException) { throw new Skip("图片损坏或 Windows 缺少相应图片解码扩展。"); }
+            catch (FileFormatException) { throw new Skip("无法读取图片头。"); }
         }
 
         internal static long Convert(Stream source, string output, int quality, bool replace,
                                      CancellationToken token, out string note)
         {
-            BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand);
+            BitmapFrame frame = ReadFrame(source, BitmapCacheOption.OnDemand, token);
             if ((long)frame.PixelWidth * frame.PixelHeight > 80000000 ||
                 frame.PixelWidth > 65535 || frame.PixelHeight > 65535)
                 throw new Skip("图片超出 8,000 万像素或 JPG 尺寸限制。");

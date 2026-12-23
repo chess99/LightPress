@@ -294,6 +294,8 @@ namespace LightPress
                 TestInspection();
                 TestScanner();
                 TestLargeLibrary();
+                TestPhotoFacts();
+                TestScreening();
                 TestPhotos();
                 TestVideos();
                 TestWorkflow();
