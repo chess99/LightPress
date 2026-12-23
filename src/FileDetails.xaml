@@ -128,7 +128,18 @@
       </StackPanel>
     </Border>
     <TextBox x:Name="Rate" Style="{StaticResource Extra}" Foreground="{DynamicResource Ink}" Text="{Binding Rate,Mode=OneWay}"/>
-    <TextBox x:Name="ReadError" Style="{StaticResource Extra}" Foreground="{DynamicResource DangerText}" Text="{Binding ReadError,Mode=OneWay}"/>
+    <TextBox x:Name="ReadError" Text="{Binding ReadError,Mode=OneWay}">
+      <TextBox.Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource Extra}">
+          <Setter Property="Foreground" Value="{DynamicResource DangerText}"/>
+          <Style.Triggers>
+            <DataTrigger Binding="{Binding File.ProbeSkipped}" Value="True">
+              <Setter Property="Foreground" Value="{DynamicResource WarnStrongText}"/>
+            </DataTrigger>
+          </Style.Triggers>
+        </Style>
+      </TextBox.Style>
+    </TextBox>
     <DockPanel x:Name="Analysis" Margin="0,15,0,0" Visibility="{Binding HasAnalysis,Converter={StaticResource Visible}}">
       <Button x:Name="Report" Style="{StaticResource Flat}" Content="查看报告  ›" Margin="10,0,-6,0" DockPanel.Dock="Right"/>
       <TextBlock Text="冗余分析" Style="{StaticResource Heading}" Margin="0,0,18,0"/>

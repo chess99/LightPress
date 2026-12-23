@@ -42,8 +42,8 @@ namespace LightPress
 
             Bars = new List<Metric>();
             if (row.Peers != null && picture != null) Compare(picture, row.Peers);
-            string error = row.Video ? row.ProbeError : row.PictureError;
-            ReadError = error == null ? "" : (row.Video ? "码率读取失败  " : "图片参数读取失败  ") + error;
+            ReadError = row.Video ? (row.ProbeError == row.Detail ? "" : row.ProbeMessage) :
+                (row.PictureError == null ? "" : "图片参数读取失败  " + row.PictureError);
             Rate = video == null ? "" : (video.Total ? "估算总码率（含音频）" : "视频轨平均码率") + "   " + row.Rate + " Mb/s";
             Outcome = row.After <= 0 ? "" : row.Size + "  →  " + row.NewSize + "    " +
                 (row.Ratio > 0 ? "节省 " + row.SpaceSaved + "（" + row.Reduction + "）" : row.Reduction);

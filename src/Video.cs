@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 
 namespace LightPress
 {
-    internal sealed class VideoEncoder
+    internal sealed partial class VideoEncoder
     {
         internal string Codec { get; private set; }
         internal int Cq { get; private set; }
@@ -42,13 +42,13 @@ namespace LightPress
             {
                 if (Cpu)
                 {
-                    if (Codec == "av1") return " -c:v libsvtav1 -preset " + (13 - Preset) + " -crf " + Cq;
+                    if (Codec == "av1") return " -c:v:0 libsvtav1 -preset:v:0 " + (13 - Preset) + " -crf:v:0 " + Cq;
                     string speed = new[] { "ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow" }[Preset - 1];
-                    return " -c:v " + (Codec == "hevc" ? "libx265" : "libx264") + " -preset " + speed +
-                        " -crf " + Cq + " -threads 6";
+                    return " -c:v:0 " + (Codec == "hevc" ? "libx265" : "libx264") + " -preset:v:0 " + speed +
+                        " -crf:v:0 " + Cq + " -threads:v:0 6";
                 }
-                return " -c:v " + Codec + "_nvenc -preset p" + Preset +
-                " -tune hq -rc vbr -cq " + Cq + " -b:v 0"; }
+                return " -c:v:0 " + Codec + "_nvenc -preset:v:0 p" + Preset +
+                " -tune:v:0 hq -rc:v:0 vbr -cq:v:0 " + Cq + " -b:v:0 0"; }
         }
         const string Input = " -protocol_whitelist file,pipe -format_whitelist mov,matroska,webm,avi,asf,flv,mpegts,mpeg,mpegvideo";
         const string Cli = "-nostdin -hide_banner -v error -xerror";
@@ -170,169 +170,6 @@ namespace LightPress
             }
         }
 
-        internal sealed class SideData
-        {
-            public int rotation { get; set; }
-        }
-
-        internal sealed class Track
-        {
-            public string codec_type { get; set; }
-            public string codec_name { get; set; }
-            public string pix_fmt { get; set; }
-            public string color_transfer { get; set; }
-            public int width { get; set; }
-            public int height { get; set; }
-            public string nb_frames { get; set; }
-            public string bit_rate { get; set; }
-            public string avg_frame_rate { get; set; }
-            public List<SideData> side_data_list { get; set; }
-            public int Rotation
-            {
-                get
-                {
-                    if (side_data_list == null) return 0;
-                    foreach (var data in side_data_list)
-                        if (data.rotation != 0) return data.rotation % 360;
-                    return 0;
-                }
-            }
-        }
-
-        internal sealed class Info
-        {
-            public List<Track> streams { get; set; }
-            public Dictionary<string, string> format { get; set; }
-            public double Duration;
-            public Track Video { get { return streams.Single(s => s.codec_type == "video"); } }
-            public IEnumerable<string> Audio { get { return streams.Where(s => s.codec_type == "audio").Select(s => s.codec_name); } }
-            public int Subtitles { get { return streams.Count(s => s.codec_type == "subtitle"); } }
-        }
-
-        static Info ParseIniInfo(string ini)
-        {
-            var info = new Info { streams = new List<Track>(), format = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) };
-            Track currentStream = null;
-            SideData currentSide = null;
-            bool inFormat = false;
-            bool inStream = false;
-            bool inSide = false;
-
-            using (var reader = new StringReader(ini))
-            {
-                string line;
-                while ((line = reader.ReadLine()) != null)
-                {
-                    if (line.Length == 0) continue;
-                    if (line[0] == '[' && line[line.Length - 1] == ']')
-                    {
-                        string section = line.Substring(1, line.Length - 2);
-                        inFormat = false;
-                        inStream = false;
-                        inSide = false;
-                        currentSide = null;
-                        if (section == "format")
-                        {
-                            inFormat = true;
-                            currentStream = null;
-                        }
-                        else if (section.StartsWith("streams.stream.", StringComparison.Ordinal))
-                        {
-                            if (section.IndexOf(".side_data_list.side_data.", StringComparison.Ordinal) >= 0)
-                            {
-                                inSide = true;
-                                if (currentStream != null)
-                                {
-                                    currentSide = new SideData();
-                                    if (currentStream.side_data_list == null)
-                                        currentStream.side_data_list = new List<SideData>();
-                                    currentStream.side_data_list.Add(currentSide);
-                                }
-                            }
-                            else if (section.IndexOf('.', 15) < 0)
-                            {
-                                currentStream = new Track();
-                                info.streams.Add(currentStream);
-                                inStream = true;
-                            }
-                        }
-                        continue;
-                    }
-                    int eq = line.IndexOf('=');
-                    if (eq <= 0) continue;
-                    string key = line.Substring(0, eq);
-                    string val = line.Substring(eq + 1);
-                    if (inFormat)
-                    {
-                        info.format[key] = val;
-                    }
-                    else if (inSide && currentSide != null)
-                    {
-                        int rot;
-                        if (key == "rotation" && int.TryParse(val, NumberStyles.Integer, Invariant, out rot))
-                            currentSide.rotation = rot;
-                    }
-                    else if (inStream && currentStream != null)
-                    {
-                        int num;
-                        switch (key)
-                        {
-                            case "codec_type": currentStream.codec_type = val; break;
-                            case "codec_name": currentStream.codec_name = val; break;
-                            case "pix_fmt": currentStream.pix_fmt = val; break;
-                            case "color_transfer": currentStream.color_transfer = val; break;
-                            case "nb_frames": currentStream.nb_frames = val == "N/A" ? null : val; break;
-                            case "bit_rate": currentStream.bit_rate = val; break;
-                            case "avg_frame_rate": currentStream.avg_frame_rate = val; break;
-                            case "width":
-                                if (int.TryParse(val, NumberStyles.Integer, Invariant, out num)) currentStream.width = num;
-                                break;
-                            case "height":
-                                if (int.TryParse(val, NumberStyles.Integer, Invariant, out num)) currentStream.height = num;
-                                break;
-                        }
-                    }
-                }
-            }
-            return info;
-        }
-
-        Info Probe(string path, CancellationToken token)
-        {
-            if (ffprobe == null) throw new Skip("未找到 ffprobe.exe，无法读取视频信息。");
-            string ini;
-            probeLimit.Wait(token);
-            try
-            {
-                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
-                {
-                    timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                    try
-                    {
-                        ini = Execute(ffprobe, "-v error" + Input +
-                            " -of ini -show_entries format=duration:stream=codec_type,codec_name,pix_fmt,width,height,nb_frames,color_transfer,bit_rate,avg_frame_rate:stream_side_data=rotation -i " +
-                            Quote(path), timeout.Token);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        throw new TimeoutException("读取视频信息超时。");
-                    }
-                }
-            }
-            finally { probeLimit.Release(); }
-            Info info = ParseIniInfo(ini);
-            string duration;
-            if (info == null || info.streams == null || info.format == null ||
-                !info.format.TryGetValue("duration", out duration) ||
-                !double.TryParse(duration, NumberStyles.Float, Invariant, out info.Duration) ||
-                !(info.Duration > 0) || Double.IsInfinity(info.Duration))
-                throw new InvalidDataException("无法读取视频时长。");
-            if (info.streams.Count(s => s.codec_type == "video") != 1)
-                throw new Skip("没有视频轨或包含多路画面、封面，已跳过。");
-            return info;
-        }
-
         internal VideoFacts ReadFactsViaProbeForTest(Media row, CancellationToken token)
         {
             var info = Probe(MediaPaths.ForIO(row.Source), token);
@@ -403,15 +240,15 @@ namespace LightPress
                 starts[part] = t;
             }
             var args = new StringBuilder();
-            args.Append(Cli).Append(Input);
+            args.Append(Cli);
             for (int part = 0; part < 3; part++)
-                args.Append(" -an -sn -dn -threads 2 -ss ").Append(Seconds(starts[part])).Append(" -i ").Append(Quote(path));
+                args.Append(Input).Append(" -an -sn -dn -threads 2 -ss ").Append(Seconds(starts[part])).Append(" -i ").Append(Quote(path));
             var graph = new StringBuilder();
             for (int part = 0; part < 3; part++)
             {
                 if (spatial)
                 {
-                    graph.AppendFormat(Invariant, "[{0}:v:0]settb=1/1000,setpts=N*40,split=4[c{0}_0][c{0}_1][c{0}_2][s{0}];", part);
+                    graph.AppendFormat(Invariant, "[{0}:V:0]settb=1/1000,setpts=N*40,split=4[c{0}_0][c{0}_1][c{0}_2][s{0}];", part);
                     for (int i = 0; i < 3; i++)
                     {
                         int x = facts.Width * (2 * i + 1) / 6 - side / 2;
@@ -422,7 +259,7 @@ namespace LightPress
                 }
                 else
                 {
-                    graph.AppendFormat(Invariant, "[{0}:v:0]settb=1/1000,setpts=N*40,scale={1}:{1}:flags=area[row{0}];", part, side);
+                    graph.AppendFormat(Invariant, "[{0}:V:0]settb=1/1000,setpts=N*40,scale={1}:{1}:flags=area[row{0}];", part, side);
                 }
             }
             graph.Append("[row0][row1][row2]vstack=inputs=3:shortest=1,format=gray[out]");
@@ -491,7 +328,7 @@ namespace LightPress
                 var graph = new StringBuilder();
                 if (spatial)
                 {
-                    graph.Append("[0:v:0]split=4[c0][c1][c2][small];");
+                    graph.Append("[0:V:0]split=4[c0][c1][c2][small];");
                     for (int i = 0; i < 3; i++)
                     {
                         int x = facts.Width * (2 * i + 1) / 6 - side / 2;
@@ -499,7 +336,7 @@ namespace LightPress
                         graph.AppendFormat(Invariant, "[c{0}]crop={1}:{1}:{2}:{3}[r{0}];", i, side, x, y);
                     }
                 }
-                graph.Append(spatial ? "[small]" : "[0:v:0]");
+                graph.Append(spatial ? "[small]" : "[0:V:0]");
                 graph.AppendFormat(Invariant, "scale={0}:{0}:flags=area", side);
                 if (spatial) graph.Append("[s];[r0][r1][r2][s]hstack=inputs=4:shortest=1");
                 graph.Append(",format=gray[out]");
@@ -562,7 +399,7 @@ namespace LightPress
             {
                 timeout.CancelAfter(12000);
                 Execute(ffmpeg, Cli + Input + " -threads 2 -i " + Quote(MediaPaths.ForIO(file)) +
-                    " -map 0:v:0 -an -frames:v 1 -vf scale=480:300:force_original_aspect_ratio=decrease -c:v png -f image2pipe pipe:1",
+                    " -map 0:V:0 -an -frames:v 1 -vf scale=480:300:force_original_aspect_ratio=decrease -c:v png -f image2pipe pipe:1",
                     timeout.Token, null, output);
             }
             output.Position = 0;
@@ -608,12 +445,12 @@ namespace LightPress
 
         internal VideoPlan PrepareConvert(string path, long originalBytes, string ext, bool trial, bool replace, CancellationToken token)
         {
-            Info original = Probe(path, token);
+            Info original = Probe(path, token, true);
             VideoFacts facts = Facts(original, originalBytes);
             Track video = original.Video;
-            if (replace && original.streams.Any(s => s.codec_type != "video" &&
-                s.codec_type != "audio" && s.codec_type != "subtitle"))
-                throw new Skip("存在附件或数据轨。请关闭覆盖后另存副本。");
+            if (replace && original.streams.Any(s => s.codec_type != "video" && s.codec_type != "audio" &&
+                s.codec_type != "subtitle" && !original.CanPreserve(s, ext)))
+                throw new Skip("有无法安全保留的附件或数据轨。请关闭覆盖后另存副本。");
             if (video.color_transfer == "smpte2084" || video.color_transfer == "arib-std-b67")
                 throw new Skip("跳过 HDR 视频，以免丢失动态范围。");
             if (video.width % 2 + video.height % 2 != 0)
@@ -648,30 +485,40 @@ namespace LightPress
             bool reduce = FrameLimit > 0 && facts.Fps > FrameLimit;
             if (reduce) filters.Add("fps=" + FrameLimit);
             if (pix == "p010le" && Cpu) pix = "yuv420p10le";
-            string dest = " -map 0:v:0 -map 0:a? -map 0:s? -map_metadata 0 -c:a copy -c:s copy" +
-                (filters.Count == 0 ? "" : " -vf " + String.Join(",", filters)) +
-                Encode + " -pix_fmt " + pix + " -fps_mode passthrough" +
-                (ext == ".mp4" ? " -tag:v " + tag + " -movflags +faststart -f mp4 " : " -f matroska ") + Quote(temp);
+            // The first output video is always the feature, regardless of input order.
+            string maps = " -map 0:" + plan.Original.Video.index + " -map 0:a? -map 0:s? -map_metadata 0 -c:a copy -c:s copy";
+            string dest = (filters.Count == 0 ? "" : " -filter:v:0 " + String.Join(",", filters)) +
+                Encode + " -pix_fmt:v:0 " + pix + " -fps_mode:v:0 passthrough" +
+                (ext == ".mp4" ? " -tag:v:0 " + tag + (plan.Sampled ? "" : " -movflags +faststart") + " -f mp4 " : " -f matroska ") + Quote(temp);
             if (plan.Sampled)
             {
-                // Drop -movflags +faststart on throwaway trial segments to avoid rewriting the entire temp MP4 before deleting it.
-                string trialDest = dest.Replace(" -movflags +faststart", "");
                 const double fragment = 4;
                 double bytesPerSec = 0;
                 for (int i = 0; i < 3; i++)
                 {
                     double time = (0.15 + i * 0.35) * plan.Original.Duration - fragment / 2;
                     Execute(ffmpeg, prefix + " -ss " + Seconds(time) + " -i " + Quote(plan.Path) +
-                        " -t 4 -map_chapters -1" + trialDest, token,
+                        " -t 4 -map_chapters -1" + maps + dest, token,
                         Progress(fragment, i / 3.0, 1.0 / 3, "抽样试压", report));
                     bytesPerSec += new FileInfo(temp).Length / fragment;
                     File.Delete(temp);
                 }
-                return (long)Math.Ceiling(bytesPerSec * plan.Original.Duration / 3);
+                // One-off artwork and font bytes must not be extrapolated over the whole video.
+                long fixedBytes = plan.Original.Covers.Sum(s => s.Artwork.size) + plan.Original.Attachments.Sum(s => (long)s.extradata_size);
+                return (long)Math.Ceiling(bytesPerSec * plan.Original.Duration / 3) + fixedBytes;
             }
-            Execute(ffmpeg, prefix + " -i " + Quote(plan.Path) + " -map_chapters 0" + dest, token,
-                Progress(plan.Original.Duration, 0, 0.84, trial ? "试压" : "编码", report));
-            return new FileInfo(temp).Length;
+            var temporaryArt = new List<string>();
+            try
+            {
+                maps += MapArtwork(plan, temporaryArt, token);
+                Execute(ffmpeg, prefix + " -i " + Quote(plan.Path) + " -map_chapters 0" + maps + dest, token,
+                    Progress(plan.Original.Duration, 0, 0.84, trial ? "试压" : "编码", report));
+                return new FileInfo(temp).Length;
+            }
+            finally
+            {
+                foreach (string path in temporaryArt) File.Delete(path);
+            }
         }
 
         internal void VerifyEncoded(VideoPlan plan, string temp, long outputBytes, bool trial,
@@ -683,18 +530,21 @@ namespace LightPress
             var size = Fit(plan.Facts.Width, plan.Facts.Height, HeightLimit);
             bool reduce = FrameLimit > 0 && plan.Facts.Fps > FrameLimit;
             var video = plan.Original.Video;
-            var result = Probe(temp, token);
+            Info result;
+            try { result = Probe(temp, token, true); }
+            catch (Skip ex) { throw new InvalidDataException("输出校验失败，" + ex.Message, ex); }
             var encoded = result.Video;
             if (encoded.codec_name != Codec || encoded.Rotation != 0 ||
                 encoded.width != size[0] || encoded.height != size[1] ||
                 (reduce && Math.Abs(Facts(result, outputBytes).Fps - FrameLimit) > 0.1) ||
                 Math.Abs(plan.Original.Duration - result.Duration) > Math.Max(0.5, Math.Min(2, plan.Original.Duration * 0.01)) ||
                 (!reduce && video.nb_frames != null && encoded.nb_frames != null && video.nb_frames != encoded.nb_frames) ||
-                !plan.Original.Audio.SequenceEqual(result.Audio) || plan.Original.Subtitles != result.Subtitles)
+                !plan.Original.Audio.SequenceEqual(result.Audio) || !plan.Original.Subtitles.SequenceEqual(result.Subtitles))
                 throw new InvalidDataException("输出校验失败，画面、时长或轨道与原文件不匹配。");
+            VerifyExtras(plan.Original, result);
             // Keep strict CPU libavcodec -xerror decode verification (never rely on permissive NVDEC).
             Execute(ffmpeg, Cli + " -progress pipe:1" + Input + " -i " + Quote(temp) +
-                " -map 0:v:0 -map 0:a? -f null -", token, Progress(result.Duration, 0.84, 0.16, "校验", report));
+                " -map 0:V:0 -map 0:a? -f null -", token, Progress(result.Duration, 0.84, 0.16, "校验", report));
         }
 
         public long Convert(string path, long originalBytes, string temp, string ext, bool trial, bool replace, CancellationToken token,

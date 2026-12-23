@@ -497,6 +497,7 @@ namespace LightPress
                 TestImagePolicy();
                 TestBrowser();
                 TestFormats();
+                TestVideoCompatibility();
                 TestVideos();
                 TestWorkflow();
                 TestWorkspace();

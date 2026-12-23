@@ -38,7 +38,7 @@ namespace LightPress
             Height = height;
             Seconds = seconds;
             Fps = fps;
-            var time = TimeSpan.FromSeconds(seconds);
+            var time = TimeSpan.FromSeconds(Math.Round(seconds, MidpointRounding.AwayFromZero));
             string duration = (int)time.TotalHours > 0 ? ((int)time.TotalHours) + ":" + time.ToString(@"mm\:ss") :
                 time.ToString(@"mm\:ss");
             Format = Codec.ToUpperInvariant() + " · " + width + "×" + height +
@@ -147,6 +147,7 @@ namespace LightPress
             get
             {
                 if (Status == State.Skipped || Status == State.Error) return RowNote;
+                if (Status == State.Ready && ProbeError != null) return ProbeError;
                 if (Folder.Length <= 35) return Folder;
                 return Folder.Substring(0, 3) + "…" + Folder.Substring(Folder.Length - 30);
             }
@@ -169,8 +170,13 @@ namespace LightPress
         public string Detail { get; private set; }
         public VideoFacts Facts { get; private set; }
         public string ProbeError { get; private set; }
+        public bool ProbeSkipped { get; private set; }
+        public string ProbeMessage
+        {
+            get { return ProbeError == null ? "" : (ProbeSkipped ? "已跳过码率读取  " : "码率读取失败  ") + ProbeError; }
+        }
         public long BitsPerSecond { get { return Facts == null ? 0 : Facts.BitsPerSecond; } }
-        public string Rate { get { return Facts != null ? Facts.Rate : (ProbeError == null ? "—" : "读取失败"); } }
+        public string Rate { get { return Facts != null ? Facts.Rate : ProbeError == null ? "—" : ProbeSkipped ? "已跳过" : "读取失败"; } }
         public Inspection Analysis { get; private set; }
         public bool ForReview { get { return Analysis != null && Analysis.Review; } }
         public int ReviewOrder { get { return Analysis == null ? 0 : ForReview ? 3 : Analysis.Failure == null ? 2 : 1; } }
@@ -194,7 +200,7 @@ namespace LightPress
             {
                 string meta = Facts != null ? "\n" + Facts.Format + "\n" + (Facts.Total ?
                     "未提供视频轨码率，按文件大小和时长估算总码率（含音频）" : "视频轨平均码率") + "  " + Rate + " Mb/s" :
-                    (ProbeError == null ? "" : "\n码率读取失败  " + ProbeError);
+                    (ProbeError == null || ProbeError == Detail ? "" : "\n" + ProbeMessage);
                 return Source + PictureDetails + meta + (Analysis == null ? "" : "\n冗余分析   ·   " + Analysis.Label) +
                     (Detail == Source ? "" : "\n" + Detail) + "\n\n优先级 · " + PriorityText + "\n" + PriorityTip;
             }
@@ -267,16 +273,17 @@ namespace LightPress
             return limit >= 0 && Bytes >= limit;
         }
 
-        internal void SetFactsSilent(VideoFacts facts, string error = null)
+        internal void SetFactsSilent(VideoFacts facts, string error = null, bool skipped = false)
         {
             if (facts != Facts) rateMedian = 0;
             Facts = facts;
             ProbeError = error;
+            ProbeSkipped = skipped && error != null;
         }
 
-        public void SetFacts(VideoFacts facts, string error = null)
+        public void SetFacts(VideoFacts facts, string error = null, bool skipped = false)
         {
-            SetFactsSilent(facts, error);
+            SetFactsSilent(facts, error, skipped);
             Notify("");
         }
 

@@ -65,9 +65,11 @@ namespace LightPress
         internal static void CheckSource(Media item)
         {
             var current = new FileInfo(MediaPaths.ForIO(item.Source));
-            if (!current.Exists || current.Length != item.Bytes || current.LastWriteTimeUtc != item.ModifiedUtc ||
-                (current.Attributes & Scanner.Unsafe) != 0)
-                throw new Skip("原文件缺失或已变化，请重新扫描。");
+            if (!current.Exists) throw new Skip("找不到原文件或无法访问，请检查路径后重新扫描。");
+            if ((current.Attributes & Scanner.Unsafe) != 0)
+                throw new Skip("原文件是链接、系统文件或离线占位文件。");
+            if (current.Length != item.Bytes || current.LastWriteTimeUtc != item.ModifiedUtc)
+                throw new Skip("扫描后文件大小或修改时间已变化，请重新扫描。");
         }
 
         static void CheckFolder(string folder)

@@ -196,6 +196,7 @@ namespace LightPress
             internal PhotoFacts Photo;
             internal VideoFacts Video;
             internal string Error;
+            internal bool Skipped;
         }
 
         sealed class MetadataRun
@@ -207,7 +208,7 @@ namespace LightPress
             internal readonly ConcurrentQueue<MetadataResult> Queue = new ConcurrentQueue<MetadataResult>();
             internal readonly List<Media> Targets;
             internal readonly int Interaction;
-            internal int Reading, Dirty, Finished, Failed, Ignored, TotalRates;
+            internal int Reading, Dirty, Finished, Failed, Skipped, Ignored, TotalRates;
             internal bool Paused, Writing, Grouping;
             internal volatile bool Hold;
             internal bool Current { get { return !Cancellation.IsCancellationRequested; } }
@@ -273,7 +274,8 @@ namespace LightPress
                 job.Writing ? "等待保存" : job.Paused ? "已暂停" : "";
             string progress = string.Format("{0:N0} / {1:N0}", job.Finished, job.Targets.Count);
             Text(id + "State").Text = job.Title + "  " + progress + (stage == "" ? "" : "  ·  " + stage);
-            Text(id + "State").ToolTip = job.Title + "  " + progress + "  ·  失败 " + job.Failed + "  ·  排除 " + job.Ignored;
+            Text(id + "State").ToolTip = job.Title + "  " + progress + (job.Skipped == 0 ? "" : "  ·  跳过 " + job.Skipped) +
+                "  ·  失败 " + job.Failed + "  ·  排除 " + job.Ignored;
             Find<ProgressBar>(id + "Progress").Value = (double)job.Finished / job.Targets.Count;
             Btn(id + "Pause").Content = job.Paused ? "继续" : "暂停";
             SetEnabled(id + "Pause", job.Current && !job.Grouping && !job.Writing);
@@ -310,6 +312,7 @@ namespace LightPress
                 else result.Photo = PhotoFacts.Read(row, token);
             }
             catch (OperationCanceledException) { throw; }
+            catch (Skip ex) { result.Error = ex.Message; result.Skipped = job.Video; }
             catch (Exception ex) { result.Error = ex.Message; }
             job.Queue.Enqueue(result);
         }
@@ -357,9 +360,10 @@ namespace LightPress
                 if (result.Row.Excluded || !result.Row.CanSelect ||
                     (result.Photo == null && result.Video == null && result.Error == null))
                 { job.Ignored++; continue; }
-                if (result.Error != null) job.Failed++;
+                if (result.Skipped) job.Skipped++;
+                else if (result.Error != null) job.Failed++;
                 if (result.Video != null && result.Video.Total) job.TotalRates++;
-                if (job.Video) result.Row.SetFacts(result.Video, result.Error);
+                if (job.Video) result.Row.SetFacts(result.Video, result.Error, result.Skipped);
                 else result.Row.SetPicture(result.Photo, result.Error);
                 if (result.Row == previewRow) PaintImage();
             }
@@ -437,7 +441,8 @@ namespace LightPress
                 if (rows == library && !scanning)
                 {
                     string message = (stopped ? "已停止  ·  " : "") + string.Format("{0}  {1:N0} / {2:N0} {3}",
-                        job.Title, job.Finished - job.Failed - job.Ignored, items.Count, video ? "个视频" : "张图片");
+                        job.Title, job.Finished - job.Failed - job.Skipped - job.Ignored, items.Count, video ? "个视频" : "张图片");
+                    if (job.Skipped > 0) message += "  ·  跳过 " + job.Skipped.ToString("N0");
                     if (job.Failed > 0) message += "  ·  失败 " + job.Failed.ToString("N0");
                     if (job.Ignored > 0) message += "  ·  排除 " + job.Ignored.ToString("N0");
                     if (job.Finished < items.Count) message += "  ·  未读取 " + (items.Count - job.Finished).ToString("N0");

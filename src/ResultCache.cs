@@ -51,6 +51,8 @@ namespace LightPress
         {
             string raw = (item.Source ?? "").ToUpperInvariant() + "|" +
                 item.Bytes + "|" + item.ModifiedUtc.Ticks + "|v" + FormatVersion;
+            // Older probes could cache an audio file's only attached picture as its video.
+            if (item.Video) raw += "|video2";
             byte[] utf8 = Encoding.UTF8.GetBytes(raw);
             using (var sha = SHA256.Create())
             {
