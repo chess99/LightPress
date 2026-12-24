@@ -31,13 +31,17 @@ namespace LightPress
             internal long Length;
             internal DateTime Modified;
             internal string Error, Key;
+            internal bool Missing;
             internal int Cost { get { return Bitmap.PixelWidth * Bitmap.PixelHeight * 4; } }
 
-            internal void PublishSize(Media row, string path)
+            internal void Publish(Media row, string path)
             {
-                if (row == null || row.Excluded || row.Bytes != Length || row.ModifiedUtc != Modified ||
+                if (row == null || row.Excluded ||
                     !String.Equals(MediaPaths.Plain(path), MediaPaths.Plain(row.OriginalPath), StringComparison.OrdinalIgnoreCase))
                     return;
+                if (Missing) { row.SetMissing(true); return; }
+                if (row.Bytes != Length || row.ModifiedUtc != Modified) return;
+                row.SetMissing(false);
                 row.SetSourceSize(Width, Height);
             }
         }
@@ -99,7 +103,7 @@ namespace LightPress
                     Result result;
                     try { result = job.Load(); }
                     catch (OperationCanceledException) { result = new Result { Error = "预览超时，请重试。" }; }
-                    catch (Skip ex) { result = new Result { Error = ex.Message }; }
+                    catch (Skip ex) { result = new Result { Error = ex.Message, Missing = ex.Missing }; }
                     catch (UnauthorizedAccessException) { result = new Result { Error = "没有读取此文件的权限。" }; }
                     catch (IOException) { result = new Result { Error = "文件不可用，请检查文件位置或网络连接。" }; }
                     catch (Exception) { result = new Result { Error = "文件损坏或缺少相应的解码器。" }; }
@@ -124,8 +128,8 @@ namespace LightPress
             size = Math.Max(8, Math.Min(MaxEdge, size));
             string io = MediaPaths.ForIO(path);
             var info = new FileInfo(io);
-            if (!info.Exists || (info.Attributes & Scanner.Unsafe) != 0)
-                throw new Skip("文件已移动、离线或不可访问。");
+            if (!info.Exists) throw Skip.Unavailable(Scanner.Probe(path));
+            if ((info.Attributes & Scanner.Unsafe) != 0) throw new Skip("文件离线或不可访问。");
             var row = new Media(info, video);
             string key = null;
             if (!dimensionsOnly && size <= ThumbLimit)

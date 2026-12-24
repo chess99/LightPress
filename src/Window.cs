@@ -344,6 +344,7 @@ namespace LightPress
             };
             table.PreviewMouseWheel += (s,e) => Interacted();
             SetupResults();
+            SetupMissingFiles();
             table.Sorting += OnTableSorting;
             table.AddHandler(Button.ClickEvent, new RoutedEventHandler((s, e) => {
                 var button = e.OriginalSource as Button;

@@ -92,9 +92,9 @@ namespace LightPress
             Expect(found && fromDisk.Resolution == "600×800", "existing inspection cache restores resolution");
             var stale = new Media(image, false, source.Bytes + 2, source.ModifiedUtc);
             var cached = PreviewLoader.Load(image, 112, source.ModifiedUtc, false, None);
-            cached.PublishSize(stale, image);
+            cached.Publish(stale, image);
             var other = Item(image);
-            cached.PublishSize(other, Path.Combine(folder, "输出.jpg"));
+            cached.Publish(other, Path.Combine(folder, "输出.jpg"));
             Expect(stale.PixelCount == 0 && other.PixelCount == 0, "changed and output previews cannot replace source dimensions");
 
             if (tools.FFmpegPath == null)

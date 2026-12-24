@@ -59,7 +59,7 @@ namespace LightPress
         internal string ScanReport()
         {
             if (scanStats == null) return "";
-            string report = scanStats.Report(view.Count, counts.sizeMatches, excludedCount);
+            string report = scanStats.Report(view.Count, counts.sizeMatches, excludedCount, removedCount);
             if (lastScanRoots == null) return report;
             return report + "\n\n本次扫描选择的目录  ·  " + lastScanRoots.Count + "\n" + string.Join("\n", lastScanRoots);
         }
@@ -77,6 +77,7 @@ namespace LightPress
             foreach (var old in rows) old.PropertyChanged -= selectionChanged;
             rows = results;
             excludedCount = 0;
+            removedCount = 0;
             foreach (var row in rows)
             {
                 row.SetRecommendations(recommendations, true);
@@ -176,13 +177,14 @@ namespace LightPress
             if (scan) SyncScope();
             SetEnabled("SizeFilters", !scan);
             SetEnabled("UndoStrip", !write && !scan);
+            SetEnabled("MissingStrip", false);
             SetEnabled("Scan", false);
             SetEnabled("CompressionOptions", false);
             SetEnabled("ExcludeFolders", !scan && !write);
             SetEnabled("FilterBar", !scan);
             SetEnabled("SearchPanel", !scan);
-            SetEnabled("Rates", !scan && !write && videoRead == null);
-            SetEnabled("ScreenPhotos", !scan && !write && photoRead == null);
+            SetEnabled("Rates", !scan && !write && !removing && videoRead == null);
+            SetEnabled("ScreenPhotos", !scan && !write && !removing && photoRead == null);
             if (scan)
             {
                 Show("Report", false);
@@ -330,6 +332,7 @@ namespace LightPress
         {
             internal Media Row;
             internal Inspection Result;
+            internal bool Missing;
         }
 
         internal async Task Inspect()
@@ -352,7 +355,8 @@ namespace LightPress
                 var watch = System.Diagnostics.Stopwatch.StartNew();
                 while ((!uiDraining || watch.ElapsedMilliseconds < 6) && queue.TryDequeue(out item))
                 {
-                    item.Row.SetAnalysis(item.Result);
+                    if (item.Missing) item.Row.SetMissing(true);
+                    else item.Row.SetAnalysis(item.Result);
                     completed++;
                     if (item.Result.Review) review++;
                     if (item.Result.Failure != null) failed++;
@@ -370,6 +374,7 @@ namespace LightPress
                 token.ThrowIfCancellationRequested();
                 if (row.Excluded) return;
                 Inspection result = null;
+                bool missing = false;
                 try
                 {
                     Processor.CheckSource(row);
@@ -392,9 +397,10 @@ namespace LightPress
                 catch (Exception ex)
                 {
                     token.ThrowIfCancellationRequested();
+                    missing = ex is Skip && ((Skip)ex).Missing;
                     result = new Inspection { Failure = ex.Message, Report = ex.Message };
                 }
-                queue.Enqueue(new InspectOutput { Row = row, Result = result });
+                queue.Enqueue(new InspectOutput { Row = row, Result = result, Missing = missing });
             };
 
             try
@@ -503,14 +509,15 @@ namespace LightPress
                         inFlight.TryRemove(upd.Row, out ignored);
                         if (applied.TryAdd(upd.Row, 0))
                         {
-                            if (upd.Row.Chosen && upd.Row.InView) counts.CountTrial(upd.Row, -1);
+                            // A missing source is deselected with its previous trial still intact.
+                            if (upd.Row.Chosen && upd.Row.InView && upd.Done.Status != State.Missing) counts.CountTrial(upd.Row, -1);
                             upd.Done.Apply(upd.Row);
                             if (upd.Row.Chosen && upd.Row.InView) counts.CountTrial(upd.Row, 1);
                             changed = true;
                             if (upd.Row == previewRow && viewer != null) Preview(upd.Row, false, true);
                             if (upd.Row == quickPreview && upd.Row.Status == State.Saved && Matches(upd.Row))
                                 RefreshQuickPreview(upd.Row);
-                            if (upd.Done.Status == State.Skipped) skipped++;
+                            if (upd.Done.Status == State.Skipped || upd.Done.Status == State.Missing) skipped++;
                             else if (upd.Done.Status == State.Error) failed++;
                             else if (upd.Done.Status == State.LittleGain) { low++; if (upd.Row.Grew) grew++; }
                             else
@@ -703,7 +710,7 @@ namespace LightPress
                                 catch (Skip sk)
                                 {
                                     processor.CleanupVideoStage(captured);
-                                    queue.Enqueue(new ProcessUpdate { Row = current, Done = new Result(State.Skipped, sk.Message) });
+                                    queue.Enqueue(new ProcessUpdate { Row = current, Done = sk.AsResult() });
                                 }
                                 catch (Exception ex)
                                 {
@@ -724,7 +731,7 @@ namespace LightPress
                         catch (Skip sk)
                         {
                             processor.CleanupVideoStage(stage);
-                            queue.Enqueue(new ProcessUpdate { Row = current, Done = new Result(State.Skipped, sk.Message) });
+                            queue.Enqueue(new ProcessUpdate { Row = current, Done = sk.AsResult() });
                         }
                         catch (Exception ex)
                         {

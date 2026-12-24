@@ -126,7 +126,7 @@ namespace LightPress
                     if (pending != request) return;
                     pending.Dispose();
                     pending = null;
-                    result.PublishSize(row, path);
+                    result.Publish(row, path);
                     Source = result.Bitmap;
                     SetValue(WidthKey, result.Width);
                     SetValue(HeightKey, result.Height);

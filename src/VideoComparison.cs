@@ -22,7 +22,7 @@ namespace LightPress
         internal static List<KeyValuePair<Media, double>> Calculate(IEnumerable<Media> rows)
         {
             var output = new List<KeyValuePair<Media, double>>();
-            var groups = rows.Where(r => r.Video && !r.Excluded)
+            var groups = rows.Where(r => r.Video && !r.Excluded && !r.Missing)
                 .Select(r => new { Row = r, Data = r.Facts })
                 .Where(x => x.Data != null && !x.Data.Total && x.Data.Density > 0 && x.Data.Codec.Length > 0)
                 .GroupBy(x => new { Codec = x.Data.Codec.ToUpperInvariant(),

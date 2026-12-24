@@ -107,6 +107,19 @@ namespace LightPress
                 Wait(ui.ViewReady);
                 Expect(ui.Find<RadioButton>("AnyStatus").IsChecked == true && table.Items.Count == 304 &&
                     ui.Find<TextBox>("PhotoLimit").Text == "1", "clear empty status filter without losing the size limit");
+                if (count > 304)
+                {
+                    // Only the completed row has a real file. The other 303
+                    // visible paths and the much larger hidden set do not exist.
+                    rows[304].Chosen = true;
+                    Wait(ui.CheckFiles(false));
+                    Expect(table.Items.Cast<Media>().Count(m => m.Missing) == 303 && !rows[304].Missing &&
+                        rows[304].Chosen, "file checks stay within 304 visible results of " + count);
+                    Wait(ui.CheckFiles(true));
+                    Expect(table.Items.Count == 1 && table.Items[0] == file && file.Status == State.Saved &&
+                        rows[304].Chosen && ui.Find<TextBox>("PhotoLimit").Text == "1",
+                        "filtered cleanup keeps the completed row, hidden selections and size limit " + count);
+                }
                 host.RootVisual = null;
             }
             ui.Window.Close();

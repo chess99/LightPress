@@ -142,7 +142,7 @@ namespace LightPress
             dialog.Title = row.Name + "  ·  文件详情";
             var locate = (Button)dialog.FindName("Locate");
             locate.Visibility = Visibility.Visible;
-            locate.Click += (s,e) => Locate(row.OriginalPath);
+            locate.Click += async (s,e) => await OpenPath(row, row.OriginalPath, true, locate);
             var path = (Button)page.FindName("CopyPath");
             path.Click += (s,e) => {
                 if (CopyPath(row.OriginalPath)) path.Content = "已复制";

@@ -76,7 +76,7 @@ namespace LightPress
         }
     }
 
-    internal enum State { Ready, Working, Recommended, LittleGain, Saved, Skipped, Error }
+    internal enum State { Ready, Working, Recommended, LittleGain, Saved, Skipped, Error, Missing }
 
     internal sealed partial class Media : INotifyPropertyChanged
     {
@@ -184,8 +184,8 @@ namespace LightPress
         {
             get
             {
-                if (Status == State.Skipped || Status == State.Error) return RowNote;
-                if (Status == State.Ready && ProbeError != null) return ProbeError;
+                if (!Missing && (Status == State.Skipped || Status == State.Error)) return RowNote;
+                if (!Missing && Status == State.Ready && ProbeError != null) return ProbeError;
                 if (Folder.Length <= 35) return Folder;
                 return Folder.Substring(0, 3) + "…" + Folder.Substring(Folder.Length - 30);
             }
@@ -203,8 +203,19 @@ namespace LightPress
         internal bool InView;
         public string Size { get { return Display.Size(Bytes); } }
         public State Status { get; private set; }
+        // Keep the last processing result and its filter membership while the
+        // source is missing. A restored file still needs an explicit selection.
+        public bool Missing { get; private set; }
+        internal void SetMissing(bool missing)
+        {
+            if (Missing == missing || (missing && Status == State.Saved)) return;
+            Missing = missing;
+            if (missing) Chosen = false;
+            Notify("Missing");
+            Notify("");
+        }
         string working;
-        public State DisplayStatus { get { return working == null ? Status : State.Working; } }
+        public State DisplayStatus { get { return Missing ? State.Missing : working == null ? Status : State.Working; } }
         internal void SetWorking(string stage)
         {
             if (working == stage) return;
@@ -245,6 +256,7 @@ namespace LightPress
         {
             get
             {
+                if (Missing) return Source + "\n文件已移动或删除。";
                 string meta = Facts != null ? "\n" + Facts.Format + "\n" + (Facts.Total ?
                     "未提供视频轨码率，按文件大小和时长估算总码率（含音频）" : "视频轨平均码率") + "  " + Rate + " Mb/s" :
                     (ProbeError == null || ProbeError == Detail ? "" : "\n" + ProbeMessage);
@@ -254,7 +266,7 @@ namespace LightPress
         }
         public string Output { get; private set; }
         public string Backup { get; private set; }
-        public bool CanSelect { get { return Status != State.Saved; } }
+        public bool CanSelect { get { return !Missing && Status != State.Saved; } }
         public double Ratio { get { return After > 0 ? (double)(Bytes - After) / Bytes : -999; } }
         public string NewSize { get { return After <= 0 ? "—" : (Estimated ? "≈ " : "") + Display.Size(After); } }
         public bool Grew { get { return After > Bytes; } }
@@ -272,6 +284,7 @@ namespace LightPress
             {
                 switch (DisplayStatus)
                 {
+                    case State.Missing: return "已失效";
                     case State.Working: return working ?? Detail;
                     case State.Recommended: return Estimated ? "已估算" : "已试压";
                     case State.LittleGain: return Grew ? "预计变大" : "未达标";
@@ -345,6 +358,7 @@ namespace LightPress
         {
             working = null;
             Status = state;
+            if (state == State.Saved) SetMissing(false);
             Detail = detail ?? Source;
             After = length;
             Estimated = estimate;

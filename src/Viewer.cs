@@ -1,10 +1,8 @@
 using System;
-using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Threading;
-using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -48,18 +46,6 @@ namespace LightPress
             catch (System.Runtime.InteropServices.COMException) { return false; }
         }
 
-        async void Locate(string path)
-        {
-            try
-            {
-                if (!await Task.Run(() => File.Exists(MediaPaths.ForIO(path)))) { Notice("文件已移动或不存在。"); return; }
-                System.Diagnostics.Process.Start(new ProcessStartInfo(
-                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
-                    "/select,\"" + MediaPaths.Plain(path) + "\"") { UseShellExecute = false });
-            }
-            catch (Exception ex) { Notice(ex.Message); }
-        }
-
         internal Window CreateViewer()
         {
             viewer = LoadWindow("Viewer.xaml");
@@ -87,7 +73,8 @@ namespace LightPress
                 if (!CopyPath(Viewer<TextBox>("FullPath").Text)) MessageBox.Show(viewer, "剪贴板暂不可用，请稍后重试。");
                 else Viewer<Button>("CopyPath").Content = "已复制";
             };
-            Viewer<Button>("Locate").Click += (s,e) => Locate(outputShown ? previewRow.Output : previewRow.OriginalPath);
+            Viewer<Button>("Locate").Click += async (s,e) =>
+                await OpenPath(previewRow, outputShown ? previewRow.Output : previewRow.OriginalPath, true, (Button)s);
             viewer.PreviewKeyDown += (s,e) => {
                 if (e.Key == Key.Escape) { viewer.Close(); e.Handled = true; return; }
                 if (e.OriginalSource is TextBox) return;

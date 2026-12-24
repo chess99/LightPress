@@ -7,6 +7,17 @@ namespace LightPress
     internal sealed class Skip : Exception
     {
         public Skip(string reason) : base(reason) { }
+
+        internal bool Missing { get; private set; }
+
+        internal static Skip Unavailable(FilePresence presence)
+        {
+            return presence == FilePresence.Missing
+                ? new Skip("文件已移动或删除。") { Missing = true }
+                : new Skip("文件暂时无法访问，请检查磁盘、网络连接或读取权限。");
+        }
+
+        internal Result AsResult() { return new Result(Missing ? State.Missing : State.Skipped, Message); }
     }
 
     internal sealed class Result
@@ -26,6 +37,12 @@ namespace LightPress
 
         public void Apply(Media row)
         {
+            if (Status == State.Missing)
+            {
+                row.SetWorking(null);
+                row.SetMissing(true);
+                return;
+            }
             if (Facts != null) row.SetFactsSilent(Facts);
             row.Update(Status, Message, Length, Estimated, Output, Backup);
         }
@@ -78,7 +95,7 @@ namespace LightPress
         internal static void CheckSource(Media item)
         {
             var current = new FileInfo(MediaPaths.ForIO(item.Source));
-            if (!current.Exists) throw new Skip("找不到原文件或无法访问，请检查路径后重新扫描。");
+            if (!current.Exists) throw Skip.Unavailable(Scanner.Probe(item.Source));
             if ((current.Attributes & Scanner.Unsafe) != 0)
                 throw new Skip("原文件是链接、系统文件或离线占位文件。");
             if (current.Length != item.Bytes || current.LastWriteTimeUtc != item.ModifiedUtc)
@@ -244,7 +261,7 @@ namespace LightPress
                 return Run(item, token, report ?? ((percent, stage) => { }));
             }
             catch (OperationCanceledException) { throw; }
-            catch (Skip e) { return new Result(State.Skipped, e.Message); }
+            catch (Skip e) { return e.AsResult(); }
             catch (Exception e)
             {
                 token.ThrowIfCancellationRequested();

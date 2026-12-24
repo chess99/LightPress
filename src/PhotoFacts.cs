@@ -41,8 +41,8 @@ namespace LightPress
             {
                 input = new FileStream(MediaPaths.ForIO(row.Source), FileMode.Open, FileAccess.Read, FileShare.Read, 4096);
             }
-            catch (FileNotFoundException) { throw new Skip("原文件缺失或已变化，请重新扫描。"); }
-            catch (DirectoryNotFoundException) { throw new Skip("原文件缺失或已变化，请重新扫描。"); }
+            catch (FileNotFoundException) { throw Skip.Unavailable(Scanner.Probe(row.Source)); }
+            catch (DirectoryNotFoundException) { throw Skip.Unavailable(Scanner.Probe(row.Source)); }
 
             using (input)
             {

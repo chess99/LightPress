@@ -37,16 +37,10 @@ namespace LightPress
         [return: MarshalAs(UnmanagedType.Bool)]
         static extern bool GetFileInformationByHandle(SafeFileHandle hFile, out BY_HANDLE_FILE_INFORMATION info);
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        static extern uint GetFileAttributesW(string lpFileName);
-
-        const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;
-
         internal static void CheckLinkSafe(string path)
         {
-            uint attrs = GetFileAttributesW(MediaPaths.ForIO(path));
-            if (attrs == INVALID_FILE_ATTRIBUTES || ((FileAttributes)attrs & Scanner.Unsafe) != 0)
-                throw new Skip("原文件缺失或已变化，请重新扫描。");
+            var presence = Scanner.Probe(path);
+            if (presence != FilePresence.Present) throw Skip.Unavailable(presence);
         }
 
         internal static void CheckHandleSource(FileStream stream, Media row)

@@ -19,7 +19,7 @@ namespace LightPress
             public int selected, hidden, available, tested, good, done, grew;
             public int allReview, allGood, allDone;
             public int videos, selectedVideos, withRate, photos, selectedPhotos, withPhoto, largePhotos;
-            public int flagged, sizeMatches, statusScope;
+            public int flagged, sizeMatches, statusScope, missing;
             public bool hasAnalysis, visibleAnalysis, hasSizes;
             public long bytes, saved, increase, testedBytes;
 
@@ -52,6 +52,7 @@ namespace LightPress
 
         void Changed(object sender, PropertyChangedEventArgs args)
         {
+            if (args.PropertyName == "Missing") { MissingChanged((Media)sender); return; }
             if (updating || args.PropertyName != "Chosen") return;
             Interacted();
             var row = (Media)sender;
@@ -81,6 +82,7 @@ namespace LightPress
         void Totals()
         {
             if (view == null) return;
+            missingTimer.Stop();
             var c = counts = new Counts();
             foreach (var row in rows)
             {
@@ -97,11 +99,12 @@ namespace LightPress
                         c.statusScope++;
                         if (row.Status == State.Saved) c.allDone++;
                         if (row.Status == State.Recommended) c.allGood++;
-                        if (row.CanSelect && row.ForReview) c.allReview++;
+                        if (row.Status != State.Saved && row.ForReview) c.allReview++;
                     }
                 }
                 if (row.InView)
                 {
+                    if (row.Missing) c.missing++;
                     if (row.Analysis != null) c.visibleAnalysis = true;
                     if (row.ForReview && row.CanSelect) c.flagged++;
                     if (row.After > 0) c.hasSizes = true;
@@ -117,7 +120,7 @@ namespace LightPress
                         if (row.CanSelect && row.UnusuallyLarge) c.largePhotos++;
                     }
                     if (row.CanSelect) c.available++;
-                    if (row.Status == State.Recommended) c.good++;
+                    if (row.CanSelect && row.Status == State.Recommended) c.good++;
                 }
                 if (row.Chosen) c.Select(row);
             }
@@ -132,11 +135,12 @@ namespace LightPress
             Btn("PickLarge").Content = "只选偏大图片 (" + c.largePhotos.ToString("N0") + ")";
             Show("ReviewFilter", c.hasAnalysis || filter == 5);
             LayoutResults();
-            bool noMatch = rows.Count > 0 && view.Count == 0;
+            bool noMatch = (rows.Count > 0 || removedCount > 0) && view.Count == 0;
             Show("NoMatchesBox", noMatch);
             Show("NoMatchesReset", noMatch && total > 0);
             Btn("NoMatchesReset").Content = c.statusScope > 0 ? "不限状态" : "重置筛选";
-            Text("NoMatches").Text = total == 0 ? "当前结果已全部排除，可在「排除目录」中恢复" :
+            Text("NoMatches").Text = rows.Count == 0 ? "失效记录已全部移除，可重新扫描" :
+                total == 0 ? "当前结果已全部排除，可在「排除目录」中恢复" :
                 c.sizeMatches == 0 ? "当前类型或大小条件下没有结果" :
                 query.Length > 0 && c.statusScope == 0 ? "没有找到匹配的文件，试试其他关键词" :
                 filter == 3 ? "暂无达标的试压结果。当前条件为" + recommendations.Settings.Criteria :
@@ -157,6 +161,16 @@ namespace LightPress
         void PaintSelection()
         {
             var c = counts;
+            Show("MissingStrip", !scanning && c.missing > 0);
+            if (c.missing > 0)
+            {
+                Text("MissingText").Text = string.Format("{0:N0} 项已失效  ·  原文件已移动或删除", c.missing);
+                Btn("CheckFiles").ToolTip = string.Format("检查当前列表中的 {0:N0} 个原文件，跳过已完成项", c.available + c.missing);
+                Btn("RemoveMissing").ToolTip = Reading ? "后台读取结束后可移除失效项" :
+                    string.Format("复核当前列表中的 {0:N0} 项，只移除仍然失效的记录，不删除磁盘文件", c.missing);
+                SetEnabled("MissingStrip", !Busy && !projecting && !searchTimer.IsEnabled);
+                SetEnabled("RemoveMissing", !Reading);
+            }
             allCheck.IsEnabled = c.available > 0 && !projecting && !saving;
             allCheck.IsChecked = c.selected == 0 ? (bool?)false : (c.selected == c.available ? (bool?)true : null);
             Text("Selection").Text = "已勾选 " + c.selected.ToString("N0") + " 项  ·  " + Display.Size(c.bytes);
@@ -184,8 +198,8 @@ namespace LightPress
                 "\n可省空间只统计变小的文件。另有 " + c.grew + " 项预计增加 " + Display.Size(c.increase) + "。" : "");
             ConfigureTargetButton("Rates", "读取码率", " 个视频", c.videos, c.selectedVideos);
             ConfigureTargetButton("ScreenPhotos", "图片初筛", " 张图片", c.photos, c.selectedPhotos);
-            SetEnabled("Rates", videoRead == null && !projecting && !saving && !scanning);
-            SetEnabled("ScreenPhotos", photoRead == null && !projecting && !saving && !scanning);
+            SetEnabled("Rates", videoRead == null && !projecting && !saving && !scanning && !removing);
+            SetEnabled("ScreenPhotos", photoRead == null && !projecting && !saving && !scanning && !removing);
             SetEnabled("PickLarge", !projecting && !saving);
             SetEnabled("PickReview", !projecting && !saving);
             SetEnabled("Recommend", !projecting && !saving);
@@ -243,7 +257,7 @@ namespace LightPress
             if (row.Excluded || !row.Meets(photos, videos)) return false;
             if ((type == 1 && row.Video) || (type == 2 && !row.Video) ||
                 (kind == 3 && row.Status != State.Recommended) || (kind == 4 && row.Status != State.Saved) ||
-                (kind == 5 && (!row.CanSelect || !row.ForReview))) return false;
+                (kind == 5 && (row.Status == State.Saved || !row.ForReview))) return false;
             return text.Length == 0 || row.Source.IndexOf(text, StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
@@ -324,7 +338,8 @@ namespace LightPress
             // WPF row containers, but repeated List.Remove calls cost O(n) each.
             if (removed.Count > 16)
             {
-                ReplaceView(view.Cast<Media>().Where(Matches).ToList(), true);
+                foreach (var row in removed) row.InView = false;
+                ReplaceView(view.Cast<Media>().Where(row => row.InView).ToList(), true);
                 return;
             }
             var scroll = TableScroll;

@@ -58,7 +58,7 @@ namespace LightPress
                     case "After": entry.Key = row.After; break;
                     case "SavedBytes": entry.Key = row.SavedBytes; break;
                     case "Ratio": entry.Key = -row.Ratio; break;
-                    case "Status": entry.Key = (int)row.Status; break;
+                    case "Status": entry.Key = (int)row.DisplayStatus; break;
                     default: entry.Key = row.Bytes; break;
                 }
                 ranked[i] = entry;
@@ -119,7 +119,7 @@ namespace LightPress
                 case "After": return a.After.CompareTo(b.After);
                 case "SavedBytes": return a.SavedBytes.CompareTo(b.SavedBytes);
                 case "Ratio": return b.Ratio.CompareTo(a.Ratio);
-                case "Status": return a.Status.CompareTo(b.Status);
+                case "Status": return a.DisplayStatus.CompareTo(b.DisplayStatus);
                 default: return a.Bytes.CompareTo(b.Bytes);
             }
         }
@@ -197,7 +197,7 @@ namespace LightPress
             internal PhotoFacts Photo;
             internal VideoFacts Video;
             internal string Error;
-            internal bool Skipped;
+            internal bool Skipped, Missing;
         }
 
         sealed class MetadataRun
@@ -313,7 +313,7 @@ namespace LightPress
                 else result.Photo = PhotoFacts.Read(row, token);
             }
             catch (OperationCanceledException) { throw; }
-            catch (Skip ex) { result.Error = ex.Message; result.Skipped = job.Video; }
+            catch (Skip ex) { result.Error = ex.Message; result.Missing = ex.Missing; result.Skipped = job.Video || ex.Missing; }
             catch (Exception ex) { result.Error = ex.Message; }
             job.Queue.Enqueue(result);
         }
@@ -363,6 +363,7 @@ namespace LightPress
                 { job.Ignored++; continue; }
                 if (result.Skipped) job.Skipped++;
                 else if (result.Error != null) job.Failed++;
+                if (result.Missing) { result.Row.SetMissing(true); continue; }
                 if (result.Video != null && result.Video.Total) job.TotalRates++;
                 if (job.Video) result.Row.SetFacts(result.Video, result.Error, result.Skipped);
                 else result.Row.SetPicture(result.Photo, result.Error);
@@ -394,7 +395,7 @@ namespace LightPress
 
         async Task ReadMetadata(bool video, List<Media> missing = null)
         {
-            if (scanning || saving || projecting || view == null || ReadingJob(video) != null) return;
+            if (scanning || saving || removing || projecting || view == null || ReadingJob(video) != null) return;
             var items = missing ?? MetadataTargets(video);
             if (items.Count == 0) return;
             var library = rows;

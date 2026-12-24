@@ -16,7 +16,7 @@ namespace LightPress
         public List<Metric> Bars { get; private set; }
         public bool HasGroup { get { return Bars.Count > 0; } }
         public bool HasAnalysis { get { return File.Analysis != null; } }
-        public bool HasResult { get { return File.Status != State.Ready || File.Detail != File.Source; } }
+        public bool HasResult { get { return File.Missing || File.Status != State.Ready || File.Detail != File.Source; } }
         public string Rate { get; private set; }
         public string ReadError { get; private set; }
         public bool HasPriority { get { return File.Priority > 0; } }
@@ -48,7 +48,7 @@ namespace LightPress
             Outcome = row.After <= 0 ? "" : row.Size + "  →  " + row.NewSize + "    " +
                 (row.Ratio > 0 ? "节省 " + row.SpaceSaved + "（" + row.Reduction + "）" :
                 row.Grew ? "增加 " + Display.Size(row.After - row.Bytes) + "（" + row.Reduction + "）" : row.Reduction);
-            Note = row.Detail == row.Source || row.Detail == row.Label ? "" : row.Detail;
+            Note = row.Missing ? "文件已移动或删除。" : row.Detail == row.Source || row.Detail == row.Label ? "" : row.Detail;
         }
 
         void Compare(PhotoFacts picture, PhotoComparison peers)

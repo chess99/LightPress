@@ -84,6 +84,7 @@
         <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="{DynamicResource RowSelected}"/></Trigger>
         <DataTrigger Binding="{Binding Chosen}" Value="True"><Setter Property="Background" Value="{DynamicResource RowChosen}"/></DataTrigger>
         <DataTrigger Binding="{Binding DisplayStatus}" Value="Working"><Setter Property="Background" Value="{DynamicResource RowWorking}"/></DataTrigger>
+        <DataTrigger Binding="{Binding Missing}" Value="True"><Setter Property="Opacity" Value="0.68"/></DataTrigger>
       </Style.Triggers>
     </Style>
     <Style x:Key="CellText" TargetType="TextBlock">
@@ -656,6 +657,11 @@
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
                           <Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource WarnText}"/>
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding DisplayStatus}" Value="Missing">
+                          <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource WarnDot}"/>
+                          <Setter TargetName="Dot" Property="Opacity" Value="1"/>
+                          <Setter TargetName="StatusLabel" Property="Foreground" Value="{DynamicResource WarnText}"/>
+                        </DataTrigger>
                         <DataTrigger Binding="{Binding DisplayStatus}" Value="Error">
                           <Setter TargetName="Dot" Property="Fill" Value="{DynamicResource DangerText}"/>
                           <Setter TargetName="Dot" Property="Opacity" Value="1"/>
@@ -773,6 +779,14 @@
                   <Button x:Name="KeepExcluded" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="24" Content="始终排除"/>
                   <Button x:Name="UndoExclude" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="24" Content="撤销" FontWeight="Bold"/>
                   <TextBlock x:Name="UndoText" Foreground="{DynamicResource Ink}" VerticalAlignment="Center" FontSize="12" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+              </Border>
+              <Border x:Name="MissingStrip" Visibility="Collapsed" Background="{DynamicResource WarnBg}" BorderBrush="{DynamicResource WarnBorder}" BorderThickness="0,1,0,0" Padding="16,5">
+                <DockPanel>
+                  <Button x:Name="RemoveMissing" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="24" Content="从列表移除"
+                          ToolTipService.ShowOnDisabled="True"/>
+                  <Button x:Name="CheckFiles" DockPanel.Dock="Right" Style="{StaticResource Flat}" Height="24" Content="检查当前列表"/>
+                  <TextBlock x:Name="MissingText" Foreground="{DynamicResource WarnStrongText}" FontSize="12" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
                 </DockPanel>
               </Border>
               <Border x:Name="Activity" Visibility="Collapsed" MinHeight="39" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource Line}" Padding="16,5" Background="{DynamicResource ElevatedBg}">

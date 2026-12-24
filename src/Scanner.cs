@@ -12,6 +12,8 @@ using System.Threading.Tasks;
 
 namespace LightPress
 {
+    internal enum FilePresence { Present, Missing, Unavailable }
+
     internal static class MediaPaths
     {
         // Use extended Win32 paths for traversal even on systems where long paths
@@ -94,7 +96,7 @@ namespace LightPress
                 if (userFolders.Count < 10) userFolders.Add(entry);
         }
 
-        public string Report(int visible, int matchedSize, int hiddenByDirectory = 0)
+        public string Report(int visible, int matchedSize, int hiddenByDirectory = 0, int removed = 0)
         {
             var text = new StringBuilder();
             text.AppendLine(Stopped ? "扫描已中止，以下为部分结果" : "扫描范围统计");
@@ -102,8 +104,10 @@ namespace LightPress
             text.AppendFormat("图片 {0:N0} 张，视频 {1:N0} 个。", Photos, Videos).AppendLine();
             if (hiddenByDirectory > 0)
                 text.AppendFormat("扫描后按目录隐藏 {0:N0} 项。", hiddenByDirectory).AppendLine();
+            if (removed > 0)
+                text.AppendFormat("扫描后已移除 {0:N0} 条失效记录。", removed).AppendLine();
             text.AppendFormat("当前显示 {0:N0} 项，类型与大小筛掉 {1:N0} 项，标签与搜索筛掉 {2:N0} 项。",
-                visible, Matches - matchedSize - hiddenByDirectory, matchedSize - visible).AppendLine().AppendLine();
+                visible, Matches - matchedSize - hiddenByDirectory - removed, matchedSize - visible).AppendLine().AppendLine();
             text.AppendFormat("其他格式 {0:N0}    空文件 {1:N0}    受保护或离线 {2:N0}    读取失败 {3:N0}",
                 Unsupported, Empty, Protected, Unreadable).AppendLine();
             if (other.Count > 0)
@@ -195,6 +199,22 @@ namespace LightPress
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         static extern uint GetFileAttributesW(string lpFileName);
+
+        // File.Exists also returns false for access errors and disconnected volumes.
+        // Only trust a not-found response while the drive or share is reachable.
+        internal static FilePresence Probe(string path)
+        {
+            uint attributes = GetFileAttributesW(MediaPaths.ForIO(path));
+            if (attributes != INVALID_FILE_ATTRIBUTES)
+                return ((FileAttributes)attributes & (Unsafe | FileAttributes.Directory)) == 0
+                    ? FilePresence.Present : FilePresence.Unavailable;
+
+            int error = Marshal.GetLastWin32Error();
+            const int FileNotFound = 2, PathNotFound = 3;
+            if (error != FileNotFound && error != PathNotFound) return FilePresence.Unavailable;
+            string root = Path.GetPathRoot(MediaPaths.Plain(path));
+            return Directory.Exists(root) ? FilePresence.Missing : FilePresence.Unavailable;
+        }
 
         static readonly IntPtr INVALID_HANDLE = new IntPtr(-1);
         const uint INVALID_FILE_ATTRIBUTES = 0xFFFFFFFF;

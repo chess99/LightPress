@@ -107,7 +107,7 @@ namespace LightPress
             else ResultsChanged(true);
             recalc = recalc && (photoRead == null || photoRead.Grouping);
             rates = rates && (videoRead == null || videoRead.Grouping);
-            if (recalc || rates) GroupsReady = RebuildGroupsAfterExclusion(recalc, rates);
+            if (recalc || rates) GroupsReady = RebuildGroups(recalc, rates);
             if (add && quick)
             {
                 undoFolder = folder;
@@ -123,7 +123,7 @@ namespace LightPress
             }
         }
 
-        async Task RebuildGroupsAfterExclusion(bool pictures, bool rates)
+        async Task RebuildGroups(bool pictures, bool rates)
         {
             try
             {

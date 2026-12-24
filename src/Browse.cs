@@ -244,7 +244,7 @@ namespace LightPress
                 var image = await Task.Run(() =>
                     PreviewLoader.Load(path, 480, row.ModifiedUtc, false, token, row.Video), token);
                 if (pending != preview || row.Excluded) return;
-                image.PublishSize(row, path);
+                image.Publish(row, path);
                 if (image.Bitmap == null) throw new Skip(image.Error ?? "没有可用的画面。");
                 Find<Image>("PreviewImage").Source = image.Bitmap;
                 Text("PreviewInfo").Text = (row.Video ? "视频抽帧" : "图片预览") + "  ·  " +
@@ -252,7 +252,13 @@ namespace LightPress
                     Display.Size(row.Output == null ? row.Bytes : row.After) + "\n" + path;
             }
             catch (OperationCanceledException) { if (pending == preview) Text("PreviewInfo").Text = "读取超时，请重试。"; }
-            catch (Exception ex) { if (pending == preview) Text("PreviewInfo").Text = "无法预览 · " + ex.Message; }
+            catch (Exception ex)
+            {
+                if (pending != preview || row.Excluded) return;
+                if (ex is Skip && ((Skip)ex).Missing) row.SetMissing(true);
+                if (row.Missing) ClearPreview();
+                else Text("PreviewInfo").Text = "无法预览 · " + ex.Message;
+            }
             finally { if (preview == pending) preview = null; pending.Dispose(); }
         }
 
@@ -269,13 +275,27 @@ namespace LightPress
             Totals();
         }
 
-        async void OpenPath(string file, bool locate)
+        internal async Task OpenPath(Media row, string file, bool locate, Button feedback = null)
         {
-            if (locate) { Locate(file); return; }
             try
             {
-                if (!await Task.Run(() => File.Exists(MediaPaths.ForIO(file)))) { Notice("文件已移动或不存在。"); return; }
-                System.Diagnostics.Process.Start(new ProcessStartInfo(MediaPaths.Plain(file)) { UseShellExecute = true, Verb = "open" });
+                var presence = await Task.Run(() => Scanner.Probe(file));
+                if (presence != FilePresence.Present)
+                {
+                    bool missing = presence == FilePresence.Missing;
+                    if (missing) row.SetMissing(true);
+                    if (feedback != null && (!(feedback.DataContext is Media) || feedback.DataContext == row))
+                        feedback.Content = missing ? "未找到文件" : "暂不可用";
+                    if (!Busy && (!missing || !row.Missing))
+                        Activity((missing ? "文件已移动或删除" : "暂时无法访问文件") + "  ·  " + MediaPaths.Plain(file));
+                    return;
+                }
+                row.SetMissing(false);
+                var start = locate ? new ProcessStartInfo(
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+                    "/select,\"" + MediaPaths.Plain(file) + "\"") { UseShellExecute = false } :
+                    new ProcessStartInfo(MediaPaths.Plain(file)) { UseShellExecute = true, Verb = "open" };
+                System.Diagnostics.Process.Start(start);
             }
             catch (Exception ex) { Notice(ex.Message); }
         }
@@ -302,16 +322,16 @@ namespace LightPress
                 add("勾选所选项  (" + n + ")", () => MarkSelected(true));
                 add("取消勾选所选项", () => MarkSelected(false));
             }
-            add("打开文件", () => OpenPath(CurrentPath(row), false));
+            add("打开文件", async () => await OpenPath(row, CurrentPath(row), false));
             add(row.Video ? "预览视频帧" : "大图预览", () => Preview(row));
             add("复制原路径", () => { if (!CopyPath(row.Source)) Notice("剪贴板暂不可用。"); });
             if (row.Backup != null) add("复制备份路径", () => { if (!CopyPath(row.Backup)) Notice("剪贴板暂不可用。"); });
             if (!saving && !scanning) add("排除所在目录", () => ChangeRule(row.Folder, true, true));
             add("查看详情", () => ShowFileDetails(row));
             if (row.Analysis != null) add("查看分析报告", () => ShowAnalysis(row));
-            if (row.Output != null) add("打开压缩文件所在目录", () => OpenPath(row.Output, true));
-            if (row.Backup != null) add("定位原件备份", () => OpenPath(row.Backup, true));
-            else add("打开原文件所在目录", () => OpenPath(row.Source, true));
+            if (row.Output != null) add("打开压缩文件所在目录", async () => await OpenPath(row, row.Output, true));
+            if (row.Backup != null) add("定位原件备份", async () => await OpenPath(row, row.Backup, true));
+            else add("打开原文件所在目录", async () => await OpenPath(row, row.Source, true));
             return menu;
         }
 
@@ -326,7 +346,7 @@ namespace LightPress
                 var line = Ancestor<DataGridRow>(source);
                 if (line == null || scanning || Ancestor<ButtonBase>(source) != null) return;
                 var row = (Media)line.Item;
-                if (e.ClickCount == 2) { ClearPreview(); OpenPath(CurrentPath(row), false); e.Handled = true; }
+                if (e.ClickCount == 2) { ClearPreview(); e.Handled = true; await OpenPath(row, CurrentPath(row), false); }
                 else if (Keyboard.Modifiers == ModifierKeys.None) await PreviewRow(row);
             };
             table.PreviewMouseRightButtonDown += (s,e) => {
